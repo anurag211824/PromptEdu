@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { SignedIn, SignedOut } from "@clerk/nextjs";
 import {
-  ArrowRight,
   BookOpen,
   BrainCircuit,
   Code2,
@@ -17,6 +16,7 @@ import Link from "next/link";
 import LandingNav from "./_components/LandingNav";
 import CourseBuilderDemo from "./_components/CourseBuilderDemo";
 import Reveal from "./_components/Reveal";
+import TopicBox from "./_components/TopicBox";
 
 const STEPS = [
   {
@@ -27,7 +27,7 @@ const STEPS = [
   {
     icon: Wand2,
     title: "The structure gets built",
-    body: "Gemini drafts the course — chapters, the topics inside each one, a description and a cover image.",
+    body: "AI drafts the course — chapters, the topics inside each one, a description and a cover image.",
   },
   {
     icon: BookOpen,
@@ -113,27 +113,25 @@ export default function Home() {
               you&apos;ve got.
             </p>
 
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-8">
+              <TopicBox id="hero-topic" />
+            </div>
+
+            <SignedOut>
+              <p className="mt-3 text-sm text-muted-foreground">
+                No sign-up needed. Your first course takes about a minute.
+              </p>
+            </SignedOut>
+
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
               <SignedIn>
                 <Link href="/workspace">
-                  <Button size="lg" className="w-full sm:w-auto">
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto">
                     <PlayCircle aria-hidden />
                     Go to your dashboard
                   </Button>
                 </Link>
               </SignedIn>
-
-              <SignedOut>
-                <Link href="/sign-up">
-                  <Button size="lg" className="group w-full sm:w-auto">
-                    Start building free
-                    <ArrowRight
-                      className="transition-transform group-hover:translate-x-1"
-                      aria-hidden
-                    />
-                  </Button>
-                </Link>
-              </SignedOut>
 
               <Link href="/workspace/explore">
                 <Button variant="outline" size="lg" className="w-full sm:w-auto">
@@ -141,10 +139,6 @@ export default function Home() {
                 </Button>
               </Link>
             </div>
-
-            <p className="mt-5 text-sm text-muted-foreground">
-              No credit card needed. Your first course takes about a minute.
-            </p>
           </Reveal>
 
           <Reveal delay={150} className="flex justify-center lg:justify-end">
@@ -297,25 +291,12 @@ export default function Home() {
             Pick a topic, and have the whole course waiting for you in about a
             minute.
           </p>
-          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <SignedOut>
-              <Link href="/sign-up">
-                <Button size="lg" variant="secondary" className="group w-full text-blue-700 sm:w-auto">
-                  Create your first course
-                  <ArrowRight
-                    className="transition-transform group-hover:translate-x-1"
-                    aria-hidden
-                  />
-                </Button>
-              </Link>
-            </SignedOut>
-            <SignedIn>
-              <Link href="/workspace">
-                <Button size="lg" variant="secondary" className="w-full text-blue-700 sm:w-auto">
-                  Create your next course
-                </Button>
-              </Link>
-            </SignedIn>
+          <div className="mt-8 flex flex-col items-center gap-4">
+            <TopicBox
+              id="cta-topic"
+              buttonVariant="secondary"
+              buttonClassName="text-blue-700 dark:text-white"
+            />
             <Link href="/workspace/explore">
               <Button
                 size="lg"
@@ -367,7 +348,7 @@ export default function Home() {
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li>
                   <Link href="/sign-in" className="transition-colors hover:text-foreground">
-                    Sign in
+                    Log in
                   </Link>
                 </li>
                 <li>

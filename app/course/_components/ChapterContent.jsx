@@ -16,8 +16,11 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useUser } from "@clerk/nextjs";
+import { useLoginPrompt } from "@/contexts/LoginPrompt";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { localDay } from "@/lib/streak";
 import LessonContent from "./LessonContent";
 import {
   getChapterName,
@@ -52,7 +55,7 @@ function YouTubeEmbed({ videoId, title }) {
   );
 }
 
-function ChapterContent({ courseInfo, refreshData }) {
+function ChapterContent({ courseInfo, refreshData, saveGuestProgress }) {
   const [loading, setLoading] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [showVideos, setShowVideos] = useState(false);
@@ -72,6 +75,15 @@ function ChapterContent({ courseInfo, refreshData }) {
   const courseId = courseInfo?.[0]?.courses?.id;
   const courseCid = courseInfo?.[0]?.courses?.cid;
 
+  // Progress lives on the enrollment, or for guests, in this browser.
+  const { isSignedIn } = useUser();
+  const { promptLogin } = useLoginPrompt();
+  const isEnrolled = Boolean(courseInfo?.[0]?.enrollCourse);
+  const isOwner = Boolean(courseInfo?.[0]?.courses?.isOwner);
+  const isGuest = !isSignedIn;
+  // Visitors may only spend AI calls on a course they created.
+  const canUseAi = isSignedIn || isOwner;
+
   const chapterMissing = chapter ? isChapterEmpty(chapter) : false;
   const emptyChapterIndexes = getEmptyChapterIndexes(courseInfo);
 
@@ -79,7 +91,7 @@ function ChapterContent({ courseInfo, refreshData }) {
   const [savedVideos, setSavedVideos] = useState([]);
 
   useEffect(() => {
-    if (!courseCid) return;
+    if (!courseCid || !isSignedIn) return;
     let cancelled = false;
 
     fetch(
@@ -94,7 +106,7 @@ function ChapterContent({ courseInfo, refreshData }) {
     return () => {
       cancelled = true;
     };
-  }, [courseCid, selectedChapterIndex]);
+  }, [courseCid, selectedChapterIndex, isSignedIn]);
 
   const savedForTopic = (topicIndex) =>
     savedVideos.filter((video) => video.topicIndex === topicIndex);
@@ -138,6 +150,11 @@ function ChapterContent({ courseInfo, refreshData }) {
   }, [selectedChapterIndex]);
 
   const updateCompletion = async (nextCompleted, message) => {
+    if (isGuest) {
+      if (saveGuestProgress(nextCompleted)) toast.success(message);
+      else toast.warning("Your browser blocked saving. Log in to keep your progress.");
+      return true;
+    }
     try {
       setLoading(true);
       const response = await fetch("/api/enroll-course", {
@@ -146,6 +163,7 @@ function ChapterContent({ courseInfo, refreshData }) {
         body: JSON.stringify({
           courseId: Number(courseId),
           completedChapters: nextCompleted,
+          day: localDay(),
         }),
       });
       const data = await response.json();
@@ -180,6 +198,30 @@ function ChapterContent({ courseInfo, refreshData }) {
     return updateCompletion(next, "Chapter marked incomplete");
   };
 
+  const enroll = async () => {
+    try {
+      setLoading(true);
+      const response = await fetch("/api/enroll-course", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courseId }),
+      });
+      const data = await response.json();
+      // "Already enrolled" is fine too: the refresh picks the enrollment up.
+      if (data.success || data.data === "Already enrolled") {
+        await refreshData();
+        toast.success("Enrolled. Your progress will be saved.");
+      } else {
+        toast.error("Could not enroll. Please try again.");
+      }
+    } catch (error) {
+      console.error("Enroll failed:", error);
+      toast.error("Could not enroll. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   if (chapters.length === 0) {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center px-6 text-center">
@@ -206,7 +248,16 @@ function ChapterContent({ courseInfo, refreshData }) {
         </h1>
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          {isComplete ? (
+          {isSignedIn && !isEnrolled ? (
+            <Button onClick={enroll} disabled={loading}>
+              {loading ? (
+                <Loader2Icon className="animate-spin" />
+              ) : (
+                <CheckCircle aria-hidden />
+              )}
+              Enroll to track progress
+            </Button>
+          ) : isComplete ? (
             <Button variant="outline" onClick={markIncomplete} disabled={loading}>
               {loading ? (
                 <Loader2Icon className="animate-spin" />
@@ -260,7 +311,14 @@ function ChapterContent({ courseInfo, refreshData }) {
                   <Button
                     size="sm"
                     disabled={regenerating}
-                    onClick={() => regenerate([selectedChapterIndex])}
+                    onClick={() =>
+                      canUseAi
+                        ? regenerate([selectedChapterIndex])
+                        : promptLogin({
+                            title: "Log in to generate this chapter",
+                            description: "Writing lessons for someone else's course needs a free account.",
+                          })
+                    }
                   >
                     {regenerating ? (
                       <Loader2Icon className="animate-spin" aria-hidden />
@@ -270,7 +328,7 @@ function ChapterContent({ courseInfo, refreshData }) {
                     Generate this chapter
                   </Button>
 
-                  {emptyChapterIndexes.length > 1 && (
+                  {canUseAi && emptyChapterIndexes.length > 1 && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -306,7 +364,19 @@ function ChapterContent({ courseInfo, refreshData }) {
         </p>
       ) : (
         <div className="divide-y">
-          {topics.map((item, index) => (
+          {topics.map((item, index) => {
+            // Carry the course/chapter/topic through so videos can be saved
+            // back against exactly where the learner was.
+            const videosHref =
+              `/youtube/${encodeURIComponent(getTopicName(item, index))}` +
+              `?courseId=${encodeURIComponent(courseCid ?? "")}` +
+              `&chapter=${selectedChapterIndex}&topic=${index}`;
+            const quizHref =
+              `/course/${courseCid}/quiz` +
+              `?chapter=${selectedChapterIndex}&topic=${index}` +
+              `&topicName=${encodeURIComponent(getTopicName(item, index))}`;
+
+            return (
             <section
               key={index}
               id={`topic-${selectedChapterIndex}-${index}`}
@@ -321,13 +391,17 @@ function ChapterContent({ courseInfo, refreshData }) {
                 </h2>
                 <div className="flex shrink-0 items-center gap-1">
                   <Link
-                    // Carry the course/chapter/topic through so videos can be
-                    // saved back against exactly where the learner was.
-                    href={
-                      `/youtube/${encodeURIComponent(getTopicName(item, index))}` +
-                      `?courseId=${encodeURIComponent(courseCid ?? "")}` +
-                      `&chapter=${selectedChapterIndex}&topic=${index}`
-                    }
+                    href={videosHref}
+                    onClick={(event) => {
+                      if (!isGuest) return;
+                      event.preventDefault();
+                      promptLogin({
+                        title: "Log in to find more videos",
+                        description:
+                          "Search videos for any topic and save them with the time you stopped at.",
+                        redirectUrl: videosHref,
+                      });
+                    }}
                   >
                     <Button variant="ghost" size="sm" title="Find videos on this topic">
                       <Youtube aria-hidden />
@@ -339,11 +413,17 @@ function ChapterContent({ courseInfo, refreshData }) {
                       one where there is content to build from. */}
                   {item.content && (
                     <Link
-                      href={
-                        `/course/${courseCid}/quiz` +
-                        `?chapter=${selectedChapterIndex}&topic=${index}` +
-                        `&topicName=${encodeURIComponent(getTopicName(item, index))}`
-                      }
+                      href={quizHref}
+                      onClick={(event) => {
+                        if (canUseAi) return;
+                        event.preventDefault();
+                        promptLogin({
+                          title: "Log in to take this quiz",
+                          description:
+                            "Quizzes are free on courses you create. For other courses you need a free account.",
+                          redirectUrl: quizHref,
+                        });
+                      }}
                     >
                       <Button
                         variant="ghost"
@@ -390,7 +470,8 @@ function ChapterContent({ courseInfo, refreshData }) {
                 </p>
               )}
             </section>
-          ))}
+            );
+          })}
         </div>
       )}
 

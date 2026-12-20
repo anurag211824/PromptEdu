@@ -22,6 +22,10 @@ import {
   X,
 } from "lucide-react";
 import { formatTimestamp } from "@/lib/formatTime";
+import { localDay } from "@/lib/streak";
+import { useUser } from "@clerk/nextjs";
+import { toast } from "sonner";
+import { useLoginPrompt } from "@/contexts/LoginPrompt";
 
 const LETTERS = ["A", "B", "C", "D"];
 const CONFETTI_COLORS = ["#3b82f6", "#8b5cf6", "#22c55e", "#f59e0b", "#ec4899"];
@@ -118,6 +122,10 @@ function QuizView() {
   const chapter = searchParams.get("chapter");
   const topic = searchParams.get("topic");
   const topicName = searchParams.get("topicName") ?? "";
+  // Fresh question sets need an account (the API refuses them for guests).
+  const { isSignedIn } = useUser();
+  const { promptLogin, openLogin } = useLoginPrompt();
+  const [needsLogin, setNeedsLogin] = useState(false);
 
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -146,6 +154,7 @@ function QuizView() {
     try {
       setLoading(true);
       setError(null);
+      setNeedsLogin(false);
       setQuestions([]);
       setCurrent(0);
       setSelected(null);
@@ -169,6 +178,7 @@ function QuizView() {
         startedAt.current = Date.now();
       } else {
         setError(data.error ?? "Could not build the quiz.");
+        setNeedsLogin(data.code === "GUEST_LIMIT" || response.status === 401);
       }
     } catch (err) {
       console.error("Quiz load failed:", err);
@@ -213,15 +223,41 @@ function QuizView() {
     [selected, question, current]
   );
 
+  // Scores feed the profile page. Losing one shouldn't interrupt the results.
+  const saveScore = useCallback(async () => {
+    if (!isSignedIn) return;
+    try {
+      const response = await fetch("/api/quiz-attempts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseId,
+          chapterIndex: Number(chapter),
+          topicIndex: Number(topic),
+          topicName,
+          score,
+          total: questions.length,
+          day: localDay(),
+        }),
+      });
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error);
+    } catch (err) {
+      console.error("Could not save the quiz score:", err);
+      toast.error("Your score couldn't be saved to your profile.");
+    }
+  }, [isSignedIn, courseId, chapter, topic, topicName, score, questions.length]);
+
   const next = useCallback(() => {
     if (selected === null) return;
     if (current + 1 >= questions.length) {
       setFinished(true);
+      saveScore();
     } else {
       setCurrent((c) => c + 1);
       setSelected(null);
     }
-  }, [selected, current, questions.length]);
+  }, [selected, current, questions.length, saveScore]);
 
   // Keyboard: 1-4 (or A-D) to answer, Enter/Space to advance.
   useEffect(() => {
@@ -283,10 +319,14 @@ function QuizView() {
         <h1 className="text-lg font-semibold">Couldn&apos;t build the quiz</h1>
         <p className="max-w-sm text-sm text-muted-foreground">{error}</p>
         <div className="flex gap-2">
-          <Button onClick={() => loadQuiz()}>
-            <RefreshCw aria-hidden />
-            Try again
-          </Button>
+          {needsLogin && !isSignedIn ? (
+            <Button onClick={() => openLogin()}>Log in</Button>
+          ) : (
+            <Button onClick={() => loadQuiz()}>
+              <RefreshCw aria-hidden />
+              Try again
+            </Button>
+          )}
           <Button variant="outline" onClick={backHref}>
             <ArrowLeft aria-hidden />
             Back
@@ -339,7 +379,18 @@ function QuizView() {
                 Retake
               </Button>
               {/* Regenerating replaces the cached set with fresh questions. */}
-              <Button variant="outline" onClick={() => loadQuiz({ refresh: true })}>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  isSignedIn
+                    ? loadQuiz({ refresh: true })
+                    : promptLogin({
+                        title: "Log in for new questions",
+                        description:
+                          "You can retake this quiz as often as you like. A fresh set of questions needs a free account.",
+                      })
+                }
+              >
                 <RefreshCw aria-hidden />
                 New questions
               </Button>

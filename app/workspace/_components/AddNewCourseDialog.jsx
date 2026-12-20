@@ -21,8 +21,13 @@ import {
 import { Loader2Icon, Sparkle, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { v4 as uuidv4 } from 'uuid';
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useUser } from "@clerk/nextjs";
+import { useLoginPrompt } from "@/contexts/LoginPrompt";
+import { GUEST_MAX_CHAPTERS, GUEST_MAX_COURSES } from "@/lib/guestLimits";
+import { DEFAULT_LANGUAGE } from "@/lib/preferences";
 
 const emptyForm = () => ({
   courseId: uuidv4(),
@@ -34,8 +39,18 @@ const emptyForm = () => ({
   category: "",
 });
 
-function AddNewCourseDialog({ children }) {
+/**
+ * Opens the create-course form from whatever button is passed as `children`.
+ * Given an `initialTopic`, it also opens by itself with that topic filled in.
+ */
+function AddNewCourseDialog({ children, initialTopic, onTopicUsed }) {
   const router = useRouter()
+  const { isLoaded, isSignedIn } = useUser()
+  const isGuest = isLoaded && !isSignedIn
+  const { promptLogin } = useLoginPrompt()
+  // null until the server has answered; the server has the final say anyway.
+  const [coursesLeft, setCoursesLeft] = useState(null)
+  const outOfCourses = isGuest && coursesLeft === 0
   const [open, setOpen] = useState(false)
   const [loading,setLoading] = useState(false)
   const [formData, setFormData] = useState(emptyForm);
@@ -47,11 +62,76 @@ function AddNewCourseDialog({ children }) {
   const formRef = useRef(formData);
   formRef.current = formData;
 
+  useEffect(() => {
+    if (!initialTopic) return;
+    // Sensible defaults, so a visitor can go straight to "Generate Course".
+    setFormData({
+      ...emptyForm(),
+      course_name: initialTopic,
+      chapters_number: String(GUEST_MAX_CHAPTERS),
+      difficulty: "beginner",
+    });
+    setOpen(true);
+    onTopicUsed?.();
+    // Only a new topic should reopen the form, not a new callback.
+  }, [initialTopic]);
+
+  // Tell visitors how many free courses are left before they fill in the form.
+  useEffect(() => {
+    if (!open || !isGuest) return;
+    let cancelled = false;
+    fetch("/api/guest-status")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data.isGuest) setCoursesLeft(data.coursesLeft);
+      })
+      .catch((error) => console.error("Could not check free courses:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isGuest]);
+
+  // Saved learning preferences: they set the level here, and the server applies
+  // the goal and language to the course itself.
+  const [preferences, setPreferences] = useState(null);
+  const levelChosen = useRef(false);
+  const usesPreferences =
+    preferences && (preferences.goal || preferences.language !== DEFAULT_LANGUAGE);
+
+  useEffect(() => {
+    if (!open || !isSignedIn) return;
+    levelChosen.current = false;
+    let cancelled = false;
+    fetch("/api/profile/preferences")
+      .then((res) => res.json())
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        setPreferences(data);
+        if (data.level && !levelChosen.current) {
+          setFormData((prev) => ({ ...prev, difficulty: data.level }));
+        }
+      })
+      .catch((error) => console.error("Could not load preferences:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isSignedIn]);
+
+  // Bring the visitor back to this form, with their topic, after they log in.
+  const askToLogin = (description) => {
+    setOpen(false);
+    promptLogin({
+      title: "Log in to create this course",
+      description,
+      redirectUrl: `/workspace?topic=${encodeURIComponent(formData.course_name.trim())}`,
+    });
+  };
+
   // Suggest descriptions once the learner has typed a course name and paused.
   useEffect(() => {
     const name = formData.course_name.trim();
 
-    if (!open || name.length < 3) {
+    if (!open || outOfCourses || name.length < 3) {
       setSuggestions([]);
       setSuggesting(false);
       return;
@@ -89,7 +169,7 @@ function AddNewCourseDialog({ children }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [formData.course_name, open]);
+  }, [formData.course_name, open, outOfCourses]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -107,6 +187,7 @@ function AddNewCourseDialog({ children }) {
   };
 
   const handleSelect = (value) => {
+    levelChosen.current = true;
     setFormData((prev) => ({
       ...prev,
       difficulty: value,
@@ -115,6 +196,10 @@ function AddNewCourseDialog({ children }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (outOfCourses) {
+      askToLogin(`You've used your ${GUEST_MAX_COURSES} free courses.`);
+      return;
+    }
     try {
       setLoading(true)
       const response = await fetch("/api/generate-course-layout", {
@@ -135,6 +220,9 @@ function AddNewCourseDialog({ children }) {
         setSuggestions([])
         toast.success("Course created")
         router.push("/workspace/edit-course/" + data.courseId)
+      } else if (data.code === "GUEST_LIMIT") {
+        // A visitor hit a free limit: offer a login, not a retry.
+        askToLogin(data.error)
       } else {
         // Keep the dialog open and the input intact so it can be retried.
         console.error("API error:", data);
@@ -163,6 +251,30 @@ function AddNewCourseDialog({ children }) {
         <DialogHeader>
           <DialogTitle>Create New Course Using AI</DialogTitle>
         </DialogHeader>
+
+        {isGuest && (
+          <p className="rounded-md border border-dashed px-3 py-2 text-[13px] text-muted-foreground">
+            {outOfCourses
+              ? `You've used your ${GUEST_MAX_COURSES} free courses. Log in to create more.`
+              : `No account needed. ${
+                  coursesLeft === 1 ? "You have 1 free course left" : `You get ${GUEST_MAX_COURSES} free courses`
+                }, with up to ${GUEST_MAX_CHAPTERS} chapters each.`}
+          </p>
+        )}
+
+        {isSignedIn && usesPreferences && (
+          <p className="rounded-md border border-dashed px-3 py-2 text-[13px] text-muted-foreground">
+            This course will be written in {preferences.language}
+            {preferences.goal && <> for your goal: “{preferences.goal}”</>}.{" "}
+            <Link
+              href="/workspace/profile"
+              onClick={() => setOpen(false)}
+              className="font-medium text-foreground underline"
+            >
+              Change
+            </Link>
+          </p>
+        )}
 
         <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
           {/* Course Name */}
@@ -257,6 +369,8 @@ function AddNewCourseDialog({ children }) {
                 name="chapters_number"
                 value={formData.chapters_number}
                 onChange={handleChange}
+                min={1}
+                max={isGuest ? GUEST_MAX_CHAPTERS : undefined}
                 placeholder="e.g. 5"
               />
             </div>
@@ -312,7 +426,7 @@ function AddNewCourseDialog({ children }) {
               ) : (
                 <Sparkle aria-hidden />
               )}
-              Generate Course
+              {outOfCourses ? "Log in to create more" : "Generate Course"}
             </Button>
           </div>
         </form>

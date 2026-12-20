@@ -8,7 +8,10 @@ import SelectedChapterIndexProvider from "@/contexts/SelectedChapterIndex";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { UserButton } from "@clerk/nextjs";
+import { SignedIn, SignedOut, UserButton, useUser } from "@clerk/nextjs";
+import GuestReminder from "@/components/GuestReminder";
+import { useLoginPrompt } from "@/contexts/LoginPrompt";
+import { getGuestProgress, setGuestProgress } from "@/lib/guestProgress";
 import { ArrowLeft, Menu, Moon, Sun, X } from "lucide-react";
 import { getChapters, getCompletedChapters } from "../_components/courseContent";
 
@@ -51,12 +54,39 @@ function CourseView() {
   const [loading, setLoading] = useState(true);
   const [courseInfo, setCourseInfo] = useState();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { isLoaded, isSignedIn } = useUser();
+  const { openLogin } = useLoginPrompt();
 
+  /**
+   * Signed-in and enrolled: the enrollment row (with progress).
+   * Otherwise (a guest, or not enrolled yet): just the course, in the same
+   * `[{ courses, enrollCourse }]` shape so every child works as-is. A guest's
+   * progress comes from this browser.
+   */
   const getEnrolledCourseById = async () => {
     try {
-      const response = await fetch("/api/enroll-course?courseId=" + courseId);
+      if (isSignedIn) {
+        const response = await fetch("/api/enroll-course?courseId=" + courseId);
+        const data = await response.json();
+        if (Array.isArray(data.data) && data.data.length > 0) {
+          setCourseInfo(data.data);
+          return;
+        }
+      }
+
+      const response = await fetch("/api/courses?courseId=" + courseId);
       const data = await response.json();
-      setCourseInfo(data.data);
+      setCourseInfo(
+        data.data
+          ? [
+              {
+                courses: data.data,
+                enrollCourse: null,
+                guestProgress: isSignedIn ? undefined : getGuestProgress(courseId),
+              },
+            ]
+          : []
+      );
     } catch (error) {
       console.error("Failed to load course:", error);
     } finally {
@@ -65,8 +95,22 @@ function CourseView() {
   };
 
   useEffect(() => {
+    if (!isLoaded) return;
     getEnrolledCourseById();
-  }, [courseId]);
+    // Logging in while reading enrolls them and moves their progress over.
+    window.addEventListener("guest-data-claimed", getEnrolledCourseById);
+    return () =>
+      window.removeEventListener("guest-data-claimed", getEnrolledCourseById);
+  }, [courseId, isLoaded, isSignedIn]);
+
+  /** Saves a guest's completed chapters on this device. */
+  const saveGuestProgress = (completedChapters) => {
+    const saved = setGuestProgress(courseId, completedChapters);
+    setCourseInfo((prev) =>
+      prev?.[0] ? [{ ...prev[0], guestProgress: completedChapters }] : prev
+    );
+    return saved;
+  };
 
   // Lock background scrolling while the mobile chapter drawer is open.
   useEffect(() => {
@@ -124,8 +168,16 @@ function CourseView() {
             </div>
 
             <ThemeToggle />
-            <UserButton />
+            <SignedIn>
+              <UserButton />
+            </SignedIn>
+            <SignedOut>
+              <Button size="sm" onClick={() => openLogin()}>
+                Log in
+              </Button>
+            </SignedOut>
           </header>
+          <GuestReminder />
 
           <div className="flex min-h-0 flex-1">
             {/* Mobile backdrop */}
@@ -170,6 +222,7 @@ function CourseView() {
                 <ChapterContent
                   courseInfo={courseInfo}
                   refreshData={getEnrolledCourseById}
+                  saveGuestProgress={saveGuestProgress}
                 />
               )}
             </main>

@@ -69,7 +69,7 @@ middleware.js                      Clerk route protection
 
 ## 5. Pages
 
-`middleware.js` makes only `/`, `/sign-in(.*)` and `/sign-up(.*)` public. **Every other page and every `/api/*` route needs a Clerk session** (`auth.protect()`).
+`middleware.js` makes `/`, `/sign-in(.*)`, `/sign-up(.*)` and the guest pages and APIs public (see section 9.7). **Everything else needs a Clerk session** (`auth.protect()`). The "Login" columns below describe the app before guest mode; section 9.7 lists what changed.
 
 | Route | File | Login | What it does |
 |---|---|---|---|
@@ -82,9 +82,10 @@ middleware.js                      Clerk route protection
 | `/workspace/view-course/[courseId]` | `app/workspace/view-course/[courseId]/page.jsx` | yes | Same component as edit-course with `viewCourse=true`: shows "Continue Learning" instead of "Generate Content" |
 | `/workspace/semester-course` | `app/workspace/semester-course/page.jsx` | yes | Semester course form. **Broken** (calls a missing API) and not linked in the sidebar |
 | `/workspace/billings` | `app/workspace/billings/page.jsx` | yes | Clerk `<PricingTable/>`. TODO: confirm Clerk Billing is set up for this app |
-| `/workspace/profile` | `app/workspace/profile/page.jsx` | yes | Stub: only a heading ("Mange Your Profile", typo) |
+| `/workspace/profile` | `app/workspace/profile/page.jsx` | yes | Stats, streak calendar, quiz topics, course progress, learning preferences, data download, account deletion (section 9.8) |
 | `/course/[courseId]` | `app/course/[courseId]/page.jsx` | yes | Reader: chapter sidebar, lesson content, progress bar, theme toggle |
 | `/course/[courseId]/quiz?chapter=&topic=&topicName=` | `app/course/[courseId]/quiz/page.jsx` | yes | 10-question quiz with timer, keyboard shortcuts (1–4 / A–D, Enter), score ring, review, "Retake" and "New questions" |
+| `/course/[courseId]/certificate` | `app/course/[courseId]/certificate/page.jsx` | yes | Printable certificate, shown once every chapter is complete |
 | `/course/[courseId]/saved?chapter=&topic=&topicName=` | `app/course/[courseId]/saved/page.jsx` | yes | Saved videos for a course / chapter / topic: notes, watched flag, resume link, delete |
 | `/youtube/[topic]?courseId=&chapter=&topic=` | `app/youtube/[topic]/page.jsx` | yes | 5 YouTube results with embedded players; "Save to this topic" stores the current playback time |
 
@@ -106,16 +107,20 @@ All routes are behind Clerk middleware. The "Route check" column says whether th
 | `POST /api/enroll-course` | body: `{ courseId }` (numeric `courses.id`) | `{ success, data }` or `{ success:false, data:"Already enrolled" }` | uses current user's email |
 | `GET /api/enroll-course` | none | `{ success, data: [{ courses, enrollCourse }] }` for current user | uses current user's email |
 | `GET /api/enroll-course?courseId=<cid>` | query `courseId` | same shape, one course | uses current user's email |
-| `PUT /api/enroll-course` | body: `{ courseId (numeric), completedChapters: number[] }` | `{ success, data }` | 401 if no email; scoped to user |
+| `PUT /api/enroll-course` | body: `{ courseId (numeric), completedChapters: number[], day? }` | `{ success, data }`; completing a chapter counts towards the streak | 401 if no email; scoped to user |
 | `DELETE /api/enroll-course` | body: `{ id }` (enrollCourse.id) | `{ success }` | **none**: deletes any enrollment by id |
 | `GET /api/saved-videos` | query `courseId?`, `chapter?`, `topic?` | `{ success, data: SavedVideo[] }` newest first | 401; scoped to user |
 | `POST /api/saved-videos` | body: `{ courseId, chapterIndex, topicIndex, topicName, videoId, videoTitle, channelTitle, resumeSeconds?, note? }` | `{ success, data }` (upsert) | 401; scoped to user |
 | `PATCH /api/saved-videos` | body: `{ id, note?, resumeSeconds?, watched? }` | `{ success, data }` | 401; `WHERE id AND userEmail` |
 | `DELETE /api/saved-videos` | body: `{ id }` | `{ success }` | 401; `WHERE id AND userEmail` |
 | `GET /api/youtube-video?topic=` | query `topic` | raw YouTube search JSON (5 results) | none (no user data) |
-| `GET /api/get-all-courses` | none | `{ success, data: Course[] }`, **every course, every column** (includes `userEmail` and full `courseContent`) | none |
-| `GET /api/user` | none | `{ users, success }`, **every user's name and email** | none |
-| `POST /api/user` | body: `{ name, email }` | `{ user, success }` (insert if new) | **none**: trusts the email in the body |
+| `GET /api/get-all-courses` | none | `{ success, data: Course[] }`: card fields only, plus `isEnrolled` and `isStarted` for the logged-in user (`lib/enrollments.js`; `GET /api/courses` adds them too) | public |
+| `POST /api/user` | none | `{ user, success }` (insert if new) | 401; name and email come from Clerk |
+| `GET /api/profile?day=` | query `day` (learner's local date) | `{ success, data: { stats, courses, quiz, streak, activity, preferences } }` | 401; scoped to user |
+| `DELETE /api/profile` | body: `{ confirm: "DELETE" }` | `{ success }`; deletes the data, then the Clerk user | 401; scoped to user |
+| `GET /api/profile/export` | none | JSON file download | 401; scoped to user |
+| `GET`, `PUT /api/profile/preferences` | body (PUT): `{ goal, level, language }` | `{ success, data }` | 401; scoped to user |
+| `POST /api/quiz-attempts` | body: `{ courseId, chapterIndex, topicIndex, topicName, score, total, day }` | `{ success }`; 400/404 on bad input | 401; scoped to user |
 | `POST /api/mark-topic-complete` | body: `{ enrollCourseId, chapterIndex, topicId }` | message | **Broken and unused** (section 10) |
 
 **Missing route:** `POST /api/semester-course-layout` is called by `app/workspace/_components/SemesterCourseForm.jsx` but no `app/api/semester-course-layout/route.js` exists. It returns 404.
@@ -178,6 +183,10 @@ There is no migrations folder in the repo. Tables are created from the schema, m
 | `resumeSeconds` | integer | default 0 |
 | `watched` | boolean | default false |
 | `createdAt` | timestamp | default now |
+
+### `quizAttempt`, `activity`, `learningPreference`
+
+Added for the profile page (`scripts/sql/profile.sql`). `quizAttempt` has one row per finished quiz. `activity` has one row per learner per day, with how many chapters and quizzes they finished. `learningPreference` has one row per learner: goal, level, language. All three are deleted with the `users` row.
 
 ### How they connect
 
@@ -300,20 +309,56 @@ sequenceDiagram
 - **Theme:** `contexts/ThemeContext.jsx` stores `promptedu-theme` in `localStorage`, falls back to the OS setting, and sets `light`/`dark` on `<html>`. The provider is mounted three times (root `app/layout.js`, `app/workspace/layout.jsx`, `app/course/[courseId]/page.jsx`); each one has its own state.
 - **Content shape tolerance:** `app/course/_components/courseContent.js` accepts several older shapes of `courseContent` (string JSON, object, single inline topic) so old courses still open.
 
+### 9.7 Guest mode (added 2026-12-20)
+
+Visitors can use the product without an account, and log in only for extras.
+
+**The flow:** landing page topic box (`app/_components/TopicBox.jsx`) → `/workspace?topic=…` opens the create form with the topic filled in (`WelcomeBanner.jsx`, `AddNewCourseDialog.jsx`) → `/workspace/edit-course/:id` → generate → straight to `/course/:id`.
+
+| Free without login | Needs login |
+|---|---|
+| 2 courses, up to 5 chapters each | More or longer courses |
+| Reading, and the videos inside chapters | Video search per topic, saved videos |
+| Quizzes on their own courses | Quizzes on other courses, "New questions" |
+| Browsing and reading Explore | Enrolling, My Learning, Billing, Profile |
+| Completed chapters, in this browser | Progress saved to an account |
+
+- **Limits:** `lib/guestLimits.js` (shared by the forms and the API; the API enforces them). In-memory limits (`lib/rateLimit.js`): 6 guest courses a day and 20 description suggestions per 10 minutes per IP, and 15 new quizzes an hour per guest. A guest gets one full content generation per course, then can only fill in empty chapters.
+- **Identity:** `lib/owner.js` → `getOwner()` returns `{ email }` for a Clerk user, or `{ guestId }` from the httpOnly `pe_guest` cookie (a UUID, 30 days), issued when a guest first submits a course. `GET /api/guest-status` says how many free courses are left.
+- **Private fields:** `toPublicCourse()` removes `userEmail` and `guestId` from every course sent to the browser and adds `isOwner`. `guestId` works like a password, so never return it.
+- **Schema:** `courses.userEmail` is nullable, and there is a `courses.guestId` column with an index. The SQL is in `scripts/sql/guest-courses.sql`.
+- **Public routes:** listed in `middleware.js`.
+- **Asking for login:** `contexts/LoginPrompt.jsx` → `promptLogin()` explains why, then opens Clerk and returns to the same page. `components/GuestReminder.jsx` is the closable "saved only in this browser" bar.
+- **Progress:** `lib/guestProgress.js` keeps completed chapters in `localStorage`.
+- **After login:** `contexts/UserContext.jsx` calls `POST /api/claim-guest-courses` (`lib/claimGuest.js`), which moves the guest's courses to the account, enrolls them, merges their progress and deletes the cookie. It then fires a `guest-data-claimed` window event so open pages reload.
+- **Owner checks for everyone:** only the creator can run `generate-course-content`. Any logged-in learner can fill in a chapter that is empty, but only the creator can replace one that has lessons.
+- **Explore** (`/api/get-all-courses`) lists only courses that have lessons and belong to an account, without the lessons themselves.
+- **Lesson HTML:** `LessonContent.jsx` drops tags such as `iframe`, `script` and `form`, because anyone can now create a course and share its link.
+
+### 9.8 Profile page (added 2026-12-20)
+
+- **Data:** `lib/profile.js` holds every query: `getProfile`, `exportProfile`, `deleteProfileData`, `recordActivity` and the preferences. The sections of the page are in `app/workspace/profile/_components/`.
+- **Quiz scores:** the quiz page posts to `/api/quiz-attempts` when a logged-in learner finishes. The score comes from the browser, so it is for the learner's own use, not proof of anything. "Topics to review" are those under 70% on the latest try, "Strongest" are 80% or more.
+- **Streak:** `lib/streak.js`. Completing a chapter or finishing a quiz marks the day, in the learner's own time zone. The server accepts only dates within a day of its own, so old days can't be filled in.
+- **Preferences:** `lib/preferences.js` lists the levels and languages and writes the prompt rules. The level fills in the create form. Goal and language are applied by `generate-course-layout` and stored in `courses.courseJson.preferences`, so chapters generated later match. `toPublicCourse()` removes them before a course is sent to a browser. Guests always get English.
+- **Certificate:** checks completed chapters and prints through the browser ("Save as PDF"). The date is the day it is opened.
+- **Editing name, photo and password:** Clerk's own window. Its email and delete-account sections are hidden in `app/layout.js`, because all data is stored against the email.
+- **Deleting an account:** the data goes first, in one transaction, then the Clerk user. Courses nobody else joined are deleted. Courses others have joined stay with no owner (`userEmail` is null) and without the goal.
+
 ## 10. Unused code, broken features, missing routes
 
 ### Broken
 1. **Semester courses.** `SemesterCourseForm.jsx` posts to `/api/semester-course-layout`, which does not exist (404). `/workspace/semester-course` is also not linked from the sidebar.
 2. **`POST /api/mark-topic-complete`** reads and writes `enrollCourse.chapterWiseTopicsCompleted`, a column that is not in the schema. Nothing in the UI calls it. Chapter completion goes through `PUT /api/enroll-course`.
 3. **Quiz cache and saved-video upsert** depend on unique indexes that the schema does not define (section 7). TODO: confirm against the live database.
-4. **Profile page** is an empty stub.
+4. ~~**Profile page** is an empty stub.~~ Built (section 9.8).
 5. **Landing page text is out of date:** `app/page.js` step 2 says "Gemini drafts the course"; the code uses Groq. Landing "Explore courses" buttons go to `/workspace/explore`, which needs a login, so signed-out visitors are sent to sign-in.
 
 ### Security and data issues (found while reading)
-- `GET /api/user` returns every user's name and email to any signed-in user.
-- `GET /api/get-all-courses` returns every column of every course, including the creator's `userEmail`.
-- `POST /api/user` trusts the `email` in the request body instead of reading it from Clerk.
-- `POST /api/generate-course-content` and `POST /api/regenerate-chapters` do not check that the caller owns the course, so any signed-in user who knows a `cid` can overwrite its content. `/workspace/explore` lists other users' courses, and their "Generate content" button links to edit-course.
+- ~~`GET /api/user` returns every user's name and email to any signed-in user.~~ Removed with the profile page.
+- ~~`GET /api/get-all-courses` returns every column of every course, including the creator's `userEmail`.~~ Fixed with guest mode (section 9.7).
+- ~~`POST /api/user` trusts the `email` in the request body instead of reading it from Clerk.~~ Fixed with the profile page.
+- ~~`POST /api/generate-course-content` and `POST /api/regenerate-chapters` do not check that the caller owns the course.~~ Fixed with guest mode (section 9.7).
 - `DELETE /api/enroll-course` deletes by `id` without checking the owner.
 - `POST /api/enroll-course` lets a user enroll in any course, including other users' courses. This may be intended (Explore). TODO: confirm.
 - The rate limit in `generate-course-layout` is an in-memory `Map`. On Vercel each function instance has its own copy and it resets on cold start, so it is weak protection.
@@ -324,7 +369,6 @@ sequenceDiagram
 - Files: `app/workspace/edit-course/_components/anu.json` (sample API response with old HTML lessons); public images `fullstack_sioshn.png`, `images.webp`, `What-is-data-science-2.jpg`, `machine-learning.jpeg`, `next.svg`, `vercel.svg`, `file.svg`, `globe.svg`, `window.svg`; UI components `components/ui/avatar.jsx`, `badge.jsx`, `card.jsx`, `sonner.jsx`.
 - Columns: `users.subscription`; `courses.include_videos` is saved but never read during generation.
 - Commented-out Ollama + Pollinations implementation at the bottom of `app/api/generate-course-layout/route.js`.
-- `GET /api/user` has no caller.
 - Many `console.log` calls in routes (`courses`, `enroll-course`, `mark-topic-complete`, `youtube-video`) log full rows/responses.
 
 ### Other limitations

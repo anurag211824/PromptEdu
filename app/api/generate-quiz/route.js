@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { currentUser } from "@clerk/nextjs/server";
 import { and, eq } from "drizzle-orm";
+import { getOwner, ownsCourse } from "@/lib/owner";
+import { isRateLimited } from "@/lib/rateLimit";
 import { db } from "@/config/db";
 import { coursesTable, quizTable } from "@/config/schema";
 import { invokeLlmJson } from "@/lib/llm";
@@ -36,6 +37,7 @@ Rules:
 - Make the wrong options plausible — common misconceptions, not obvious filler.
 - Keep each question under 30 words and each option under 15 words.
 - "explanation" is one sentence saying why the correct answer is right.
+- Write in the same language as the topic material.
 - Do not number the questions or reference "the text" / "the material".
 
 Topic material:
@@ -78,11 +80,17 @@ function sanitize(questions) {
     .slice(0, QUESTION_COUNT);
 }
 
+// New quizzes cost a model call each; cached ones are free and don't count.
+const GUEST_NEW_QUIZZES = { windowMs: 60 * 60 * 1000, max: 15 };
+
 export async function POST(req) {
   try {
-    const user = await currentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const owner = await getOwner();
+    if (!owner) {
+      return NextResponse.json(
+        { success: false, error: "Log in to take quizzes." },
+        { status: 401 }
+      );
     }
 
     const { courseId, chapterIndex, topicIndex, refresh } = await req.json();
@@ -91,6 +99,27 @@ export async function POST(req) {
         { success: false, error: "A courseId is required." },
         { status: 400 }
       );
+    }
+
+    if (owner.isGuest) {
+      // Fresh question sets cost a model call each; keep that for accounts.
+      if (refresh) {
+        return NextResponse.json(
+          { success: false, code: "GUEST_LIMIT", error: "Log in to get new questions." },
+          { status: 403 }
+        );
+      }
+      // Guests can only quiz themselves on the course they created.
+      const [owned] = await db
+        .select({ userEmail: coursesTable.userEmail, guestId: coursesTable.guestId })
+        .from(coursesTable)
+        .where(eq(coursesTable.cid, courseId));
+      if (!ownsCourse(owned, owner)) {
+        return NextResponse.json(
+          { success: false, code: "GUEST_LIMIT", error: "Log in to take quizzes on this course." },
+          { status: 403 }
+        );
+      }
     }
 
     const chapterNum = Number(chapterIndex);
@@ -152,6 +181,17 @@ export async function POST(req) {
             "This topic has no lesson content yet, so a quiz can't be built from it.",
         },
         { status: 400 }
+      );
+    }
+
+    if (owner.isGuest && isRateLimited(`guest-quiz:${owner.guestId}`, GUEST_NEW_QUIZZES)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "GUEST_LIMIT",
+          error: "You've made a lot of quizzes. Log in to keep going, or come back in an hour.",
+        },
+        { status: 403 }
       );
     }
 

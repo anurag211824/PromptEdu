@@ -3,6 +3,15 @@ import { coursesTable, enrollCourseTable } from "@/config/schema";
 import { currentUser } from "@clerk/nextjs/server";
 import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { toPublicCourse } from "@/lib/owner";
+import { recordActivity } from "@/lib/profile";
+import { cleanDay } from "@/lib/streak";
+
+/** Joined rows without the creator's private fields. */
+function toPublicRows(rows, user) {
+  const owner = { email: user.primaryEmailAddress.emailAddress };
+  return rows.map((row) => ({ ...row, courses: toPublicCourse(row.courses, owner) }));
+}
 
 export async function POST(req) {
   const { courseId } = await req.json();
@@ -67,7 +76,7 @@ export async function GET(req) {
           )
         );
 
-      return NextResponse.json({ success: true, data: result });
+      return NextResponse.json({ success: true, data: toPublicRows(result, user) });
     } else {
       const result = await db
         .select()
@@ -81,7 +90,7 @@ export async function GET(req) {
         )
         .orderBy(desc(enrollCourseTable.courseId));
 
-      return NextResponse.json({ success: true, data: result });
+      return NextResponse.json({ success: true, data: toPublicRows(result, user) });
     }
   } catch (error) {
     console.log(error);
@@ -91,10 +100,8 @@ export async function GET(req) {
 
 export async function PUT(req) {
   try {
-    const { courseId, completedChapters } = await req.json();
+    const { courseId, completedChapters, day } = await req.json();
     const user = await currentUser();
-
-    console.log("BODY RECEIVED:", { courseId, completedChapters });
 
     if (!user?.primaryEmailAddress?.emailAddress) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -104,6 +111,16 @@ export async function PUT(req) {
     const safeCompletedChapters = Array.isArray(completedChapters)
       ? completedChapters
       : [completedChapters];
+
+    const [before] = await db
+      .select({ completedChapters: enrollCourseTable.completedChapters })
+      .from(enrollCourseTable)
+      .where(
+        and(
+          eq(enrollCourseTable.courseId, courseId),
+          eq(enrollCourseTable.userEmail, user.primaryEmailAddress.emailAddress)
+        )
+      );
 
     const result = await db
       .update(enrollCourseTable)
@@ -115,6 +132,12 @@ export async function PUT(req) {
         )
       )
       .returning();
+
+    // Finishing a chapter counts towards the streak; un-marking one doesn't.
+    const previous = Array.isArray(before?.completedChapters) ? before.completedChapters : [];
+    if (result.length > 0 && safeCompletedChapters.length > previous.length) {
+      await recordActivity(user.primaryEmailAddress.emailAddress, cleanDay(day));
+    }
 
     return NextResponse.json({ success: true, data: result });
 

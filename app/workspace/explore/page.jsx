@@ -6,13 +6,17 @@ import CourseGridSkeleton from "../_components/CourseGridSkeleton";
 import { Input } from "@/components/ui/input";
 import { Compass, Search } from "lucide-react";
 import { toast } from "sonner";
+import { useUser } from "@clerk/nextjs";
 
 const ExploreCourses = () => {
   const [courses, setCourses] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
+  const { isLoaded, isSignedIn } = useUser();
 
+  // Waits for the login state, because the list includes what they've joined.
   useEffect(() => {
+    if (!isLoaded) return;
     const fetchCourses = async () => {
       try {
         const response = await fetch("/api/get-all-courses");
@@ -27,7 +31,10 @@ const ExploreCourses = () => {
     };
 
     fetchCourses();
-  }, []);
+    // Logging in can enroll them in courses they were reading as a guest.
+    window.addEventListener("guest-data-claimed", fetchCourses);
+    return () => window.removeEventListener("guest-data-claimed", fetchCourses);
+  }, [isLoaded, isSignedIn]);
 
   const filteredCourses = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -62,7 +69,7 @@ const ExploreCourses = () => {
       </div>
 
       <div className="mt-6">
-        {loading ? (
+        {loading || !isLoaded ? (
           <CourseGridSkeleton count={6} />
         ) : filteredCourses.length > 0 ? (
           <>
@@ -74,7 +81,7 @@ const ExploreCourses = () => {
             )}
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
               {filteredCourses.map((course) => (
-                <CourseCard key={course.id} course={course} />
+                <CourseCard key={course.id} course={course} isGuest={!isSignedIn} />
               ))}
             </div>
           </>

@@ -1,48 +1,30 @@
-// app/api/user/route.js
+import { NextResponse } from "next/server";
+import { currentUser } from "@clerk/nextjs/server";
+import { eq } from "drizzle-orm";
 import { db } from "@/config/db";
 import { usersTable } from "@/config/schema";
-import { eq } from "drizzle-orm";
-import { NextResponse } from "next/server";
 
-export async function GET() {
+/**
+ * Makes sure the logged-in user has a row in `users`. The name and email come
+ * from the login, never from the request.
+ */
+export async function POST() {
   try {
-    const users = await db.select().from(usersTable);
-    return NextResponse.json({ users, success: true });
-  } catch (error) {
-    console.error("Error fetching users:", error);
-    return NextResponse.json(
-      { success: false, message: "Something went wrong", error: error.message },
-      { status: 500 }
-    );
-  }
-}
+    const clerkUser = await currentUser();
+    const email = clerkUser?.primaryEmailAddress?.emailAddress;
+    if (!email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-export async function POST(req) {
-  try {    
-    // get JSON body
-    const { name, email } = await req.json();
+    await db
+      .insert(usersTable)
+      .values({ name: clerkUser.firstName || email, email })
+      .onConflictDoNothing({ target: usersTable.email });
 
-    // check if user already exists
-    const existing = await db
-      .select()
-      .from(usersTable)
-      .where(eq(usersTable.email, email));
-
-    if (existing.length === 0) {
-      const inserted = await db
-        .insert(usersTable)
-        .values({ name, email })
-        .returning(usersTable);
-
-      return NextResponse.json({ user: inserted[0], success: true });
-    }
-
-    // user already exists, return existing
-    return NextResponse.json({ user: existing[0], success: true });
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email));
+    return NextResponse.json({ user, success: true });
   } catch (error) {
     console.error("Error creating user:", error);
     return NextResponse.json(
-      { success: false, message: "Something went wrong", error: error.message },
+      { success: false, message: "Something went wrong" },
       { status: 500 }
     );
   }

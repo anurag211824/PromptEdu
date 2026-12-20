@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { coursesTable } from "@/config/schema";
 import { db } from "@/config/db";
 import { eq } from "drizzle-orm";
-import { generateChapter, mapWithConcurrency } from "@/lib/courseGeneration";
+import {
+  generateChapter,
+  isChapterEmpty,
+  mapWithConcurrency,
+} from "@/lib/courseGeneration";
+import { GUEST_MAX_CHAPTERS } from "@/lib/guestLimits";
+import { getOwner, ownsCourse } from "@/lib/owner";
 
 // Generating a whole course is slow (one model call per chapter), so this route
 // needs far longer than the default serverless timeout. 60s is the ceiling on
@@ -17,8 +23,54 @@ const CONCURRENCY = 3;
 
 export async function POST(req) {
   try {
-    const { courseLayout, courseTitle, courseId } = await req.json();
-    const chapters = courseLayout?.chapters;
+    const { courseId } = await req.json();
+    const owner = await getOwner();
+    if (!owner) {
+      return NextResponse.json(
+        { success: false, error: "Create a course first, or log in." },
+        { status: 401 }
+      );
+    }
+
+    // The layout comes from the database, not the request body, so a caller
+    // can't make this route generate an arbitrary number of chapters.
+    const [course] = await db
+      .select()
+      .from(coursesTable)
+      .where(eq(coursesTable.cid, courseId ?? ""));
+
+    if (!course) {
+      return NextResponse.json(
+        { success: false, error: "Course not found." },
+        { status: 404 }
+      );
+    }
+    if (!ownsCourse(course, owner)) {
+      return NextResponse.json(
+        { success: false, error: "Only the person who created this course can generate its content." },
+        { status: 403 }
+      );
+    }
+
+    const courseTitle = course.course_name;
+    let chapters = course?.courseJson?.course?.chapters;
+
+    if (owner.isGuest) {
+      // A guest gets one full generation; after that, only failed chapters
+      // can be redone (through /api/regenerate-chapters).
+      const saved = Array.isArray(course.courseContent) ? course.courseContent : [];
+      if (saved.some((entry) => !isChapterEmpty(entry))) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "GUEST_LIMIT",
+            error: "This course already has its lessons. Log in to write them again.",
+          },
+          { status: 403 }
+        );
+      }
+      if (Array.isArray(chapters)) chapters = chapters.slice(0, GUEST_MAX_CHAPTERS);
+    }
 
     if (!Array.isArray(chapters) || chapters.length === 0) {
       return NextResponse.json(
@@ -34,7 +86,7 @@ export async function POST(req) {
       CONCURRENCY,
       async (chapter) => {
         try {
-          return await generateChapter(chapter);
+          return await generateChapter(chapter, course.courseJson?.preferences);
         } catch (error) {
           // One bad chapter shouldn't discard the ones that worked - record it
           // and keep a placeholder so chapter numbering stays aligned. The

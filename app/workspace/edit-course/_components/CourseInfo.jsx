@@ -13,11 +13,15 @@ import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 import { toast } from "sonner";
 import Link from "next/link";
+import { useUser } from "@clerk/nextjs";
+import { useLoginPrompt } from "@/contexts/LoginPrompt";
 
 function CourseInfo({ course, viewCourse }) {
   const courseLayout = course?.courseJson?.course;
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const { isSignedIn } = useUser();
+  const { promptLogin } = useLoginPrompt();
 
   const generateCourseContent = async () => {
     try {
@@ -28,11 +32,7 @@ function CourseInfo({ course, viewCourse }) {
       const response = await fetch("/api/generate-course-content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          courseLayout,
-          courseTitle: course?.course_name,
-          courseId: course?.cid,
-        }),
+        body: JSON.stringify({ courseId: course?.cid }),
       });
 
       const response_data = await response.json();
@@ -44,9 +44,14 @@ function CourseInfo({ course, viewCourse }) {
             `Generated ${generatedChapters} of ${totalChapters} chapters. ${failedChapters.length} failed — re-run to fill them in.`
           );
         } else {
-          toast.success("Course ready — enroll to start learning");
+          toast.success(
+            isSignedIn ? "Course ready — enroll to start learning" : "Your course is ready"
+          );
         }
-        router.replace("/workspace");
+        // Visitors can't enroll, so take them straight to their lessons.
+        router.replace(isSignedIn ? "/workspace" : `/course/${course?.cid}`);
+      } else if (response_data.code === "GUEST_LIMIT") {
+        promptLogin({ description: response_data.error });
       } else {
         toast.error(response_data.error ?? "Content generation failed. Please try again.");
       }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { currentUser } from "@clerk/nextjs/server";
 import { eq } from "drizzle-orm";
+import { getOwner, ownsCourse } from "@/lib/owner";
 import { db } from "@/config/db";
 import { coursesTable } from "@/config/schema";
 import {
@@ -24,8 +24,8 @@ const CONCURRENCY = 2;
  */
 export async function POST(req) {
   try {
-    const user = await currentUser();
-    if (!user) {
+    const owner = await getOwner();
+    if (!owner) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -48,6 +48,13 @@ export async function POST(req) {
         { status: 404 }
       );
     }
+    const isOwner = ownsCourse(course, owner);
+    if (owner.isGuest && !isOwner) {
+      return NextResponse.json(
+        { success: false, code: "GUEST_LIMIT", error: "Log in to fill in missing chapters." },
+        { status: 403 }
+      );
+    }
 
     // The layout is the source of truth for what each chapter should contain;
     // the saved content may only hold a placeholder.
@@ -57,13 +64,19 @@ export async function POST(req) {
       : [];
 
     // Default to every chapter that currently has no lesson text.
-    const targets = Array.isArray(chapterIndexes) && chapterIndexes.length > 0
+    let targets = Array.isArray(chapterIndexes) && chapterIndexes.length > 0
       ? chapterIndexes
           .map(Number)
           .filter((i) => Number.isInteger(i) && i >= 0 && i < layoutChapters.length)
       : layoutChapters
           .map((_, index) => index)
           .filter((index) => isChapterEmpty(existing[index]));
+
+    // Any learner may fill in a chapter that failed, but only the signed-in
+    // creator may replace one that already has lessons.
+    if (owner.isGuest || !isOwner) {
+      targets = targets.filter((index) => isChapterEmpty(existing[index]));
+    }
 
     if (targets.length === 0) {
       return NextResponse.json({
@@ -88,7 +101,11 @@ export async function POST(req) {
         };
 
         try {
-          return { index, entry: await generateChapter(chapter), ok: true };
+          return {
+            index,
+            entry: await generateChapter(chapter, course.courseJson?.preferences),
+            ok: true,
+          };
         } catch (error) {
           console.error(
             `Regeneration failed for chapter ${index} ("${chapter?.chapterName}"):`,

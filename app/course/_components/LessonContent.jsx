@@ -125,6 +125,15 @@ function CodeBlock({ language, value, isDark }) {
   );
 }
 
+// Lessons may contain raw HTML (see below), and anyone can create a course and
+// share its link. These tags could run scripts or fake a login form inside a
+// reader's session, and no lesson needs them.
+const BLOCKED_ELEMENTS = [
+  "script", "style", "iframe", "frame", "object", "embed", "applet",
+  "form", "input", "button", "textarea", "select",
+  "link", "meta", "base", "svg", "math", "template",
+];
+
 /**
  * Renders a topic's generated lesson.
  *
@@ -183,6 +192,7 @@ function LessonContent({ html }) {
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeRaw]}
+        disallowedElements={BLOCKED_ELEMENTS}
         components={components}
       >
         {html}

@@ -10,6 +10,7 @@ Type a topic, get a full course: chapters, written lessons, YouTube videos and a
 
 ## What it does
 
+- **Start without an account.** Visitors type a topic on the home page and can create 2 courses (up to 5 chapters each), read them, take their quizzes, browse Explore and track progress in their browser. When they log in, their courses and progress move to their account.
 - **Course from a short form.** Enter a course name, number of chapters, difficulty and category. An LLM writes the chapters and topics.
 - **Description suggestions.** While you type the course name, three description options appear. Click one to use it.
 - **Banner image.** A cover image is found for each course through the Tavily search API.
@@ -20,6 +21,9 @@ Type a topic, get a full course: chapters, written lessons, YouTube videos and a
 - **Quiz on any topic.** 10 multiple-choice questions written from the lesson, with explanations, a timer, keyboard shortcuts and a review screen.
 - **Saved videos.** Save a video against a topic. It remembers where you stopped, and you can add a note and mark it as watched.
 - **Explore.** Browse and search every course on the platform.
+- **Profile.** Course progress, average quiz score, topics to review, a daily streak with an activity calendar, and controls to download your data or delete your account.
+- **Learning preferences.** A goal, usual level and lesson language (Hindi, Tamil, Spanish and others) that shape new courses.
+- **Certificates.** A printable certificate for every course with all chapters complete.
 - **Light and dark theme**, and a mobile chapter drawer.
 
 ## Tech stack
@@ -143,6 +147,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS saved_video_user_topic_video_idx
   ON "savedVideo" ("userEmail", "courseCid", "chapterIndex", "topicIndex", "videoId");
 ```
 
+If your database was created before guest courses were added, also run `scripts/sql/guest-courses.sql` once. If it was created before the profile page was added, run `scripts/sql/profile.sql` too.
+
 ### 4. Start
 
 ```bash
@@ -184,10 +190,10 @@ middleware.js             Clerk route protection
 ## Known limitations
 
 - **Semester courses do not work.** The form at `/workspace/semester-course` calls `/api/semester-course-layout`, which does not exist. The page is not linked from the sidebar.
-- **Profile page** is a placeholder.
-- **Ownership checks are missing on some routes.** Any signed-in user who knows a course id can regenerate its content, and `/api/user` and `/api/get-all-courses` return other users' emails.
-- **Rate limiting is in memory.** The 20-second limit on course creation lives in one server instance's memory, so on Vercel it resets and is not shared between instances.
+- **Certificates show the day they are opened.** The day a course was finished isn't stored. They rely on learners marking their own chapters complete.
+- **Rate limiting is in memory.** The 20-second limit on course creation and the per-network guest limits live in one server instance's memory, so on Vercel they reset and are not shared between instances. A guest can also clear the cookie to get more free courses (the per-network limit caps this at 6 a day per instance).
+- **Unclaimed guest courses stay in the database.** There is no cleanup job for guests who never sign in.
 - **Timeouts on large courses.** Content generation must finish within 60 seconds (Vercel Hobby limit). Big courses on a busy day can time out; the missing chapters can then be regenerated.
-- **Only chapters are tracked.** There is no per-topic progress, and quiz scores are not saved.
+- **Only chapters are tracked.** There is no per-topic progress.
 - **The "Include Videos" switch has no effect.** Videos are always fetched.
 - **No tests** are included.

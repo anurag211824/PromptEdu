@@ -1,4 +1,4 @@
-import { boolean, integer, pgTable, varchar, json, timestamp } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, pgTable, primaryKey, varchar, json, timestamp } from "drizzle-orm/pg-core";
 
 
 export const usersTable = pgTable("users", {
@@ -20,9 +20,12 @@ export const coursesTable = pgTable("courses", {
   courseJson:json(),
   bannerImageUrl:varchar().default(''),
   courseContent:json().default({}),
-  userEmail: varchar("userEmail").references(() => usersTable.email).notNull(),
+  // Null while the course belongs to a guest; set when they sign in and claim it.
+  userEmail: varchar("userEmail").references(() => usersTable.email),
+  // Anonymous creator (see lib/owner.js). Cleared once the course is claimed.
+  guestId: varchar("guestId"),
     isSemesterCourse: boolean().default(false),
-});
+}, (table) => [index("courses_guest_id_idx").on(table.guestId)]);
 
 
 export const enrollCourseTable = pgTable("enrollCourse",{
@@ -65,11 +68,32 @@ export const savedVideoTable = pgTable("savedVideo", {
   createdAt: timestamp("createdAt").defaultNow(),
 });
 
+// One row per finished quiz, for the scores on the profile page.
+export const quizAttemptTable = pgTable("quizAttempt", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  userEmail: varchar("userEmail").references(() => usersTable.email, { onDelete: "cascade" }).notNull(),
+  courseCid: varchar("courseCid").notNull(),
+  chapterIndex: integer("chapterIndex").notNull(),
+  topicIndex: integer("topicIndex").notNull(),
+  topicName: varchar("topicName"),
+  score: integer().notNull(),
+  total: integer().notNull(),
+  createdAt: timestamp("createdAt").defaultNow(),
+}, (table) => [index("quiz_attempt_user_idx").on(table.userEmail)]);
 
+// One row per day a learner finished a chapter or a quiz, for streaks. `day` is
+// in the learner's own time zone (see lib/streak.js).
+export const activityTable = pgTable("activity", {
+  userEmail: varchar("userEmail").references(() => usersTable.email, { onDelete: "cascade" }).notNull(),
+  day: date({ mode: "string" }).notNull(),
+  count: integer().notNull().default(1),
+}, (table) => [primaryKey({ columns: [table.userEmail, table.day] })]);
 
-
-
-
-
-
-
+// Used to fill in the create-course form and shape new courses.
+export const learningPreferenceTable = pgTable("learningPreference", {
+  userEmail: varchar("userEmail").primaryKey().references(() => usersTable.email, { onDelete: "cascade" }),
+  goal: varchar(),
+  level: varchar(),
+  language: varchar(),
+  updatedAt: timestamp("updatedAt").defaultNow(),
+});

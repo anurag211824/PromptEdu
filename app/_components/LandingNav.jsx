@@ -72,10 +72,10 @@ function LandingNav() {
           <SignedOut>
             <Link href="/sign-in" className="hidden sm:block">
               <Button variant="ghost" size="sm">
-                Sign in
+                Log in
               </Button>
             </Link>
-            <Link href="/sign-up">
+            <Link href="/workspace">
               <Button size="sm">Get started</Button>
             </Link>
           </SignedOut>

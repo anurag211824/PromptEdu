@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { currentUser } from "@clerk/nextjs/server";
 import { invokeLlmJson } from "@/lib/llm";
+import { getClientIp } from "@/lib/owner";
+import { isRateLimited } from "@/lib/rateLimit";
+
+// Guests can use suggestions while filling in their first course. They are
+// cheap calls, but they fire as the learner types, so cap them per network.
+const GUEST_SUGGESTIONS = { windowMs: 10 * 60 * 1000, max: 20 };
 
 export const maxDuration = 30;
 
@@ -28,8 +34,9 @@ Course details:
 export async function POST(req) {
   try {
     const user = await currentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user && isRateLimited(`guest-suggest:${getClientIp(req)}`, GUEST_SUGGESTIONS)) {
+      // Suggestions are optional, so just return none.
+      return NextResponse.json({ success: true, suggestions: [] });
     }
 
     const { courseName, difficulty, category } = await req.json();

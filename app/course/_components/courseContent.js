@@ -103,8 +103,12 @@ export function getEmptyChapterIndexes(courseInfo) {
     .filter((index) => index !== -1);
 }
 
-/** The set of completed chapter indexes for the current enrollment. */
+/**
+ * Completed chapter indexes: from the enrollment, or for a visitor who isn't
+ * logged in, from this browser (`guestProgress`).
+ */
 export function getCompletedChapters(courseInfo) {
-  const completed = courseInfo?.[0]?.enrollCourse?.completedChapters;
+  const completed =
+    courseInfo?.[0]?.enrollCourse?.completedChapters ?? courseInfo?.[0]?.guestProgress;
   return Array.isArray(completed) ? completed.map(Number) : [];
 }

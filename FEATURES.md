@@ -6,7 +6,7 @@ All features that can be built, in one place. Written 2026-12-18.
 **Running cost:** — free, $ under about ₹1 per use, $$ a few rupees, $$$ expensive.
 ⭐ = build early.
 
-**Already built:** course from a prompt, chapters and topics in a fixed lesson format, YouTube videos per chapter, cached quizzes, saved videos that remember where you stopped (with a note), enroll, Explore, marking chapters complete, chapter regeneration, Tavily banners.
+**Already built:** guest mode (2 courses without logging in), profile page (scores, streak, preferences, certificates), course from a prompt, light and dark theme, chapters and topics in a fixed lesson format, YouTube videos per chapter, cached quizzes, saved videos that remember where you stopped (with a note), enroll, Explore, marking chapters complete, chapter regeneration, Tavily banners.
 
 ## A. Fix first (things in the code that are broken or risky)
 
@@ -16,20 +16,20 @@ All features that can be built, in one place. Written 2026-12-18.
 | 2 | ⭐ Smarter retry + fallback provider | Wait as long as Groq's error says, then switch to a second provider | S | $ |
 | 3 | Fix topic completion | `mark-topic-complete` writes to a column that doesn't exist | S | — |
 | 4 | Fix semester / syllabus course | The form exists, but `/api/semester-course-layout` is missing | M | $ |
-| 5 | Hide emails | `/api/user` and `/api/get-all-courses` send other users' emails | S | — |
-| 6 | Owner checks | generate-content, regenerate-chapters and un-enroll don't check who owns the course | S | — |
-| 7 | Unique indexes | quiz and savedVideo save logic needs them (TODO: confirm in Neon) | S | — |
+| 5 | ✅ Hide emails | Done: no route sends other users' emails | S | — |
+| 6 | Owner checks | Un-enroll doesn't check who owns the enrollment (the generate routes are fixed) | S | — |
+| 7 | Unique indexes | They exist in the main database (checked 2026-12-20) but not in `config/schema.js`, so a new database won't get them | S | — |
 | 8 | Rate limit in the database | The in-memory limit resets on every cold start | S | — |
-| 9 | Landing page text | It says "Gemini"; the app uses Groq | S | — |
+| 9 | ✅ Landing page text | Done: it no longer says "Gemini" | S | — |
 | 10 | Clean up unused packages | @google/genai, openai, mime, sonner/next-themes | S | — |
-| 11 | Real profile page | Currently a placeholder | S | — |
+| 11 | ✅ Real profile page | Done: stats, streak, quiz topics, preferences, data download, delete account | S | — |
 
 ## B. Getting started
 
 | # | Feature | What it does | Effort | Cost |
 |---|---|---|---|---|
-| 12 | ⭐ Guest mode | Create a course without logging in (ready in git stash `guest-mode`) | S | $ |
-| 13 | Onboarding questions | Goal, level and language, used to tailor every course | S | — |
+| 12 | ✅ Guest mode | Done: 2 free courses, on-device progress, login for extras | S | $ |
+| 13 | Onboarding questions | Goal, level and language are on the profile page; still to do: ask new users on first login | S | — |
 | 14 | Placement test | A 5-minute test that skips or shortens chapters they already know | M | $ |
 | 15 | Prerequisite check | "You need X first", and offers a short primer course | M | $ |
 
@@ -45,7 +45,7 @@ All features that can be built, in one place. Written 2026-12-18.
 | 21 | AI self-check pass | A second AI pass reviews each chapter for mistakes | M | $ |
 | 22 | ⭐ Report a mistake | Learners flag errors, and the AI fixes that topic | S | $ |
 | 23 | Edit a topic by instruction | "Shorter", "add a table", "use Java 17" | S | $ |
-| 24 | Goal-aware content | Examples aimed at an exam, a job or a project | S | — |
+| 24 | ✅ Goal-aware content | Done: the goal on the profile page shapes new courses | S | — |
 | 25 | Videos per topic | Better-matched videos, ranked by the AI | S | — |
 | 26 | Diagrams (Mermaid) | Flowcharts and concept maps written by the AI | M | $ |
 | 27 | Auto glossary | Key terms underlined, with a definition on hover | S | $ |
@@ -67,14 +67,14 @@ All features that can be built, in one place. Written 2026-12-18.
 | 38 | Notes per topic | Private notes on each topic, not only on saved videos | S | — |
 | 39 | AI tidy notes | Cleans up notes and turns them into flashcards | S | $ |
 | 40 | Run code in browser | JavaScript, and Python via Pyodide | M | — |
-| 41 | Dark mode | next-themes is installed but not used | S | — |
+| 41 | ✅ Dark mode | Already built (`contexts/ThemeContext.jsx`) | S | — |
 | 42 | Reading progress | Remembers where they stopped in a lesson | S | — |
 
 ## E. Practice
 
 | # | Feature | What it does | Effort | Cost |
 |---|---|---|---|---|
-| 43 | ⭐ Save quiz attempts | Score history per topic (new table) | S | — |
+| 43 | ✅ Save quiz attempts | Done: scores per topic, shown on the profile page | S | — |
 | 44 | ⭐ "Why was I wrong?" | Explains *their* wrong choice | S | $ |
 | 45 | Weak-topic re-quiz | A new quiz built only from what they missed | M | $ |
 | 46 | More question types | Fill-in, true/false, "what does this code print?", ordering | M | $ |
@@ -94,7 +94,7 @@ All features that can be built, in one place. Written 2026-12-18.
 |---|---|---|---|---|
 | 56 | Topic-level progress | Tick off topics, not just chapters | S | — |
 | 57 | Mastery levels | Familiar → Proficient → Mastered, from quiz scores | M | — |
-| 58 | Streaks / daily goal | Days in a row, with streak freezes | S | — |
+| 58 | Streaks / daily goal | Streak and calendar done; still to do: daily goal and streak freezes | S | — |
 | 59 | XP and badges | Points for lessons, quizzes and streaks | M | — |
 | 60 | Leaderboard | Weekly, per course or for friends | M | — |
 | 61 | Study plan | "2 weeks, 1 hour a day"; reschedules missed days | M | $ |
@@ -102,8 +102,8 @@ All features that can be built, in one place. Written 2026-12-18.
 | 63 | What next? | Suggested follow-up courses | S | $ |
 | 64 | Weekly AI report | Progress summary on the dashboard or by email | M | $ |
 | 65 | Streak reminder emails | Personal "keep your streak" nudges | M | $ |
-| 66 | Certificates | When every chapter is complete, listing the skills learned | S | — |
-| 67 | Learning stats | Time spent, topics done, scores over time | M | — |
+| 66 | Certificates | Printable certificate done; still to do: list the skills learned | S | — |
+| 67 | Learning stats | Topics and average score done; still to do: time spent and scores over time | M | — |
 
 ## G. Revision
 

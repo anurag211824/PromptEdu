@@ -8,18 +8,23 @@ import CourseCard from "./CourseCard";
 import CourseGridSkeleton from "./CourseGridSkeleton";
 import { toast } from "sonner";
 
-function CourseList({ onCourseEnrolled }) {
+/** Change `refreshKey` to reload the list, e.g. after leaving a course. */
+function CourseList({ onCourseEnrolled, refreshKey }) {
   const [courseList, setCourseList] = useState([]);
-  const { user } = useUser();
+  const { isLoaded, isSignedIn } = useUser();
   const [loading, setLoading] = useState(true);
 
+  // Guests have courses too (tied to a cookie), so load once Clerk knows
+  // which one this is, and again after a login moves guest courses over.
   useEffect(() => {
-    if (user) getCourseList();
-  }, [user]);
+    if (!isLoaded) return;
+    getCourseList();
+    window.addEventListener("guest-data-claimed", getCourseList);
+    return () => window.removeEventListener("guest-data-claimed", getCourseList);
+  }, [isLoaded, isSignedIn, refreshKey]);
 
   const getCourseList = async () => {
     try {
-      setLoading(true);
       const response = await fetch("/api/courses");
       const result = await response.json();
       if (result.success) setCourseList(result.data ?? []);
@@ -65,6 +70,7 @@ function CourseList({ onCourseEnrolled }) {
               course={course}
               key={course?.cid ?? index}
               onCourseEnrolled={onCourseEnrolled}
+              isGuest={!isSignedIn}
             />
           ))}
         </div>

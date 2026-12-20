@@ -3,8 +3,10 @@ import React, { useEffect, useState } from "react";
 import EnrolledCourseCard from "./EnrolledCourseCard";
 import CourseGridSkeleton from "./CourseGridSkeleton";
 import { toast } from "sonner";
+import { useUser } from "@clerk/nextjs";
 
-function EnrollCourseList() {
+function EnrollCourseList({ onCourseRemoved }) {
+  const { isLoaded, isSignedIn } = useUser();
   const [loading, setLoading] = useState(true);
   const [enrolledCourseList, setEnrolledCourseList] = useState([]);
   const [courseRemoved, setCourseRemoved] = useState(false);
@@ -24,8 +26,15 @@ function EnrollCourseList() {
   };
 
   useEffect(() => {
+    // Enrollment needs an account; guests have nothing to list here.
+    if (!isLoaded || !isSignedIn) return;
     getEnrolledCourses();
-  }, [courseRemoved]);
+    // Logging in can enroll them in courses they were reading as a guest.
+    window.addEventListener("guest-data-claimed", getEnrolledCourses);
+    return () => window.removeEventListener("guest-data-claimed", getEnrolledCourses);
+  }, [courseRemoved, isLoaded, isSignedIn]);
+
+  if (isLoaded && !isSignedIn) return null;
 
   if (loading) {
     return (
@@ -48,7 +57,10 @@ function EnrollCourseList() {
         {enrolledCourseList.map((course, index) => (
           <EnrolledCourseCard
             key={course?.enrollCourse?.id ?? index}
-            setCourseRemoved={setCourseRemoved}
+            setCourseRemoved={(update) => {
+              setCourseRemoved(update);
+              onCourseRemoved?.();
+            }}
             course={course?.courses}
             enrollcourse={course?.enrollCourse}
           />

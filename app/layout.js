@@ -4,6 +4,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import UserProvider from "@/contexts/UserContext";
 import { Toaster } from "sonner";
 import ThemeProvider from "@/contexts/ThemeContext";
+import LoginPromptProvider from "@/contexts/LoginPrompt";
 
 const kumbhSans = Kumbh_Sans({
   variable: "--font-kumbh-sans",
@@ -24,16 +25,30 @@ export const metadata = {
     "Describe what you want to learn and get a structured course back, with written lessons, worked examples and matching videos.",
 };
 
+// Courses and progress are stored against the account's email, so changing it
+// in Clerk's window would hide them all. Deleting the account there would leave
+// the data behind; the profile page has its own button that removes both.
+const clerkAppearance = {
+  userProfile: {
+    elements: {
+      profileSection__emailAddresses: { display: "none" },
+      profileSection__danger: { display: "none" },
+    },
+  },
+};
+
 export default function RootLayout({ children }) {
   return (
-    <ClerkProvider>
+    <ClerkProvider appearance={clerkAppearance}>
       <html lang="en" className="dark">
         <head>
           <link rel="icon" href="/faavicon.png" />
         </head>
         <body className={`${kumbhSans.className} ${geistMono.variable}`}>
           <ThemeProvider>
-            <UserProvider>{children}</UserProvider>
+            <UserProvider>
+              <LoginPromptProvider>{children}</LoginPromptProvider>
+            </UserProvider>
             <Toaster />
           </ThemeProvider>
         </body>

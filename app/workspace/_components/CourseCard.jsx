@@ -1,12 +1,13 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { BookOpen, BuildingIcon, LoaderCircle, PlayCircle } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { getGuestProgress } from "@/lib/guestProgress";
 
-function CourseCard({ course, onCourseEnrolled }) {
+function CourseCard({ course, onCourseEnrolled, isGuest = false }) {
   const [loading, setLoading] = useState(false);
 
   const courseJson = course?.courseJson?.course;
@@ -15,9 +16,24 @@ function CourseCard({ course, onCourseEnrolled }) {
     courseJson?.course_description ?? course?.course_description ?? "";
 
   // A course is only enrollable once its chapter content has been generated.
-  const hasContent = Array.isArray(course?.courseContent)
-    ? course.courseContent.length > 0
-    : Object.keys(course?.courseContent ?? {}).length > 0;
+  // Explore sends `hasContent` instead of the lessons themselves.
+  const hasContent =
+    course?.hasContent ??
+    (Array.isArray(course?.courseContent)
+      ? course.courseContent.length > 0
+      : Object.keys(course?.courseContent ?? {}).length > 0);
+
+  // Read after mount: localStorage doesn't exist while rendering on the server.
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    setStarted(isGuest && getGuestProgress(course?.cid).length > 0);
+  }, [isGuest, course?.cid]);
+
+  // The list says who is enrolled; enrolling here updates the card right away.
+  const [enrolled, setEnrolled] = useState(Boolean(course?.isEnrolled));
+  useEffect(() => {
+    setEnrolled(Boolean(course?.isEnrolled));
+  }, [course]);
 
   const onEnrollCourse = async () => {
     try {
@@ -31,7 +47,11 @@ function CourseCard({ course, onCourseEnrolled }) {
       const response_data = await response.json();
       if (response_data?.success === true) {
         toast.success(`Enrolled in ${courseName}`);
+        setEnrolled(true);
         onCourseEnrolled?.();
+      } else if (response_data?.data === "Already enrolled") {
+        // For example, they enrolled in another tab.
+        setEnrolled(true);
       } else {
         const msg =
           typeof response_data?.data === "string"
@@ -75,7 +95,22 @@ function CourseCard({ course, onCourseEnrolled }) {
             {course?.chapters_number} chapters
           </span>
 
-          {hasContent ? (
+          {hasContent && isGuest ? (
+            // Guests can't enroll (progress needs an account), but they can read.
+            <Link href={`/course/${course?.cid}`}>
+              <Button size="sm">
+                <PlayCircle aria-hidden />
+                {started ? "Continue" : "Start reading"}
+              </Button>
+            </Link>
+          ) : hasContent && enrolled ? (
+            <Link href={`/course/${course?.cid}`}>
+              <Button size="sm" variant="outline">
+                <PlayCircle aria-hidden />
+                {course?.isStarted ? "Continue" : "Start learning"}
+              </Button>
+            </Link>
+          ) : hasContent ? (
             <Button size="sm" disabled={loading} onClick={onEnrollCourse}>
               {loading ? (
                 <LoaderCircle className="animate-spin" />
