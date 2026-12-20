@@ -106,25 +106,25 @@ function CourseBuilderDemo() {
   }, [topicIndex, reducedMotion, topic]);
 
   return (
-    <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-slate-900/70 shadow-2xl backdrop-blur-sm">
+    <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/10 dark:border-white/10 dark:bg-slate-900 dark:shadow-black/40">
       {/* Fake window chrome */}
-      <div className="flex items-center gap-2 border-b border-white/10 px-4 py-3">
-        <span className="h-2.5 w-2.5 rounded-full bg-red-400/70" />
-        <span className="h-2.5 w-2.5 rounded-full bg-amber-400/70" />
-        <span className="h-2.5 w-2.5 rounded-full bg-green-400/70" />
-        <span className="ml-2 text-xs text-slate-400">Create a new course</span>
+      <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-white/10 dark:bg-white/5">
+        <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
+        <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+        <span className="h-2.5 w-2.5 rounded-full bg-green-400" />
+        <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">Create a new course</span>
       </div>
 
       <div className="space-y-4 p-5">
         {/* Prompt field */}
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-400">
+          <label className="mb-1.5 block text-xs font-medium text-slate-600 dark:text-slate-400">
             What do you want to learn?
           </label>
-          <div className="flex min-h-11 items-center rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2.5 text-sm text-slate-100">
+          <div className="flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-white/10 dark:bg-slate-950/60 dark:text-slate-100">
             <span>{typed}</span>
             {phase === "typing" && (
-              <span className="animate-caret ml-0.5 inline-block h-4 w-0.5 bg-blue-400" />
+              <span className="animate-caret ml-0.5 inline-block h-4 w-0.5 bg-blue-600 dark:bg-blue-400" />
             )}
           </div>
         </div>
@@ -132,7 +132,7 @@ function CourseBuilderDemo() {
         {/* Generate button */}
         <div
           className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium text-white transition-colors ${
-            phase === "typing" ? "bg-blue-600/40" : "bg-blue-600"
+            phase === "typing" ? "bg-blue-600/70 dark:bg-blue-600/40" : "bg-blue-600"
           }`}
         >
           {phase === "generating" ? (
@@ -153,21 +153,21 @@ function CourseBuilderDemo() {
           {topic.chapters.slice(0, chaptersShown).map((chapter, i) => (
             <div
               key={`${topicIndex}-${chapter}`}
-              className="animate-pop-in flex items-center gap-3 rounded-lg border border-white/10 bg-slate-950/50 px-3 py-2.5"
+              className="animate-pop-in flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 dark:border-white/10 dark:bg-slate-950/50 py-2.5"
             >
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-blue-500/15 text-[11px] font-semibold text-blue-300">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-blue-100 text-[11px] font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
                 {i + 1}
               </span>
-              <span className="min-w-0 flex-1 truncate text-sm text-slate-200">
+              <span className="min-w-0 flex-1 truncate text-sm text-slate-800 dark:text-slate-200">
                 {chapter}
               </span>
-              <Youtube className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
-              <Check className="h-3.5 w-3.5 shrink-0 text-green-400" aria-hidden />
+              <Youtube className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" aria-hidden />
+              <Check className="h-3.5 w-3.5 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
             </div>
           ))}
 
           {chaptersShown === 0 && phase !== "typing" && (
-            <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500 dark:text-slate-400">
               <BookOpen className="h-4 w-4" />
               Writing your chapters…
             </div>
@@ -175,7 +175,7 @@ function CourseBuilderDemo() {
         </div>
 
         {/* Topic switcher */}
-        <div className="flex flex-wrap gap-2 border-t border-white/10 pt-4">
+        <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-4 dark:border-white/10">
           {TOPICS.map((t, i) => (
             <button
               key={t.prompt}
@@ -183,8 +183,8 @@ function CourseBuilderDemo() {
               onClick={() => setTopicIndex(i)}
               className={`rounded-full px-3 py-1 text-xs transition-colors ${
                 i === topicIndex
-                  ? "bg-blue-500/20 text-blue-300"
-                  : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                  ? "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-slate-200"
               }`}
             >
               {t.prompt.split("—")[0].trim()}

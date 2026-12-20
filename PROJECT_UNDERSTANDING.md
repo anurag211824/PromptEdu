@@ -84,7 +84,7 @@ middleware.js                      Clerk route protection
 | `/workspace/billings` | `app/workspace/billings/page.jsx` | yes | Clerk `<PricingTable/>`. TODO: confirm Clerk Billing is set up for this app |
 | `/workspace/profile` | `app/workspace/profile/page.jsx` | yes | Stats, streak calendar, quiz topics, course progress, learning preferences, data download, account deletion (section 9.8) |
 | `/course/[courseId]` | `app/course/[courseId]/page.jsx` | yes | Reader: chapter sidebar, lesson content, progress bar, theme toggle |
-| `/course/[courseId]/quiz?chapter=&topic=&topicName=` | `app/course/[courseId]/quiz/page.jsx` | yes | 10-question quiz with timer, keyboard shortcuts (1–4 / A–D, Enter), score ring, review, "Retake" and "New questions" |
+| `/course/[courseId]/quiz?chapter=&topic=&topicName=` | `app/course/[courseId]/quiz/page.jsx` (screens in `quiz/_components/`) | yes | 10-question quiz with timer, one progress segment per question, keyboard shortcuts (1–4 / A–D, Enter), a warning before leaving mid-quiz, score ring, review of mistakes, "Retake" and "New questions" |
 | `/course/[courseId]/certificate` | `app/course/[courseId]/certificate/page.jsx` | yes | Printable certificate, shown once every chapter is complete |
 | `/course/[courseId]/saved?chapter=&topic=&topicName=` | `app/course/[courseId]/saved/page.jsx` | yes | Saved videos for a course / chapter / topic: notes, watched flag, resume link, delete |
 | `/youtube/[topic]?courseId=&chapter=&topic=` | `app/youtube/[topic]/page.jsx` | yes | 5 YouTube results with embedded players; "Save to this topic" stores the current playback time |

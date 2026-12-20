@@ -83,16 +83,21 @@ export default function Home() {
       <LandingNav />
 
       {/* ---------------------------------------------------------------- Hero */}
-      <section className="relative overflow-hidden">
-        {/* Drifting aurora blobs */}
-        <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden>
-          <div className="animate-aurora absolute -left-24 -top-32 h-[32rem] w-[32rem] rounded-full bg-blue-500/20 blur-3xl dark:bg-blue-500/15" />
+      {/* `isolate` keeps the -z-10 layers in front of the page background. The
+          negative margin lets the colour run up behind the 4rem header. */}
+      <section className="relative isolate -mt-16 overflow-hidden pt-16">
+        {/* Drifting aurora blobs, fading out towards the next section */}
+        <div
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent)]"
+          aria-hidden
+        >
+          <div className="animate-aurora absolute -left-24 -top-32 h-[32rem] w-[32rem] rounded-full bg-blue-400/35 blur-3xl dark:bg-blue-600/30" />
           <div
-            className="animate-aurora absolute -right-24 top-10 h-[28rem] w-[28rem] rounded-full bg-purple-500/20 blur-3xl dark:bg-purple-500/15"
+            className="animate-aurora absolute -right-24 top-10 h-[34rem] w-[34rem] rounded-full bg-violet-400/35 blur-3xl dark:bg-violet-600/30"
             style={{ animationDelay: "-8s" }}
           />
           <div
-            className="animate-aurora absolute bottom-0 left-1/3 h-96 w-96 rounded-full bg-cyan-400/15 blur-3xl dark:bg-cyan-400/10"
+            className="animate-aurora absolute -bottom-10 left-1/3 h-96 w-96 rounded-full bg-cyan-300/35 blur-3xl dark:bg-cyan-500/15"
             style={{ animationDelay: "-15s" }}
           />
         </div>
@@ -101,7 +106,7 @@ export default function Home() {
           <Reveal>
             <h1 className="text-4xl font-bold leading-[1.1] tracking-tight md:text-6xl">
               Turn any topic into a{" "}
-              <span className="bg-gradient-to-r from-blue-500 via-indigo-400 to-purple-400 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text dark:from-cyan-400 dark:via-blue-400 dark:to-violet-400 text-transparent">
                 full course
               </span>
               .
@@ -114,7 +119,10 @@ export default function Home() {
             </p>
 
             <div className="mt-8">
-              <TopicBox id="hero-topic" />
+              <TopicBox
+                id="hero-topic"
+                buttonClassName="bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-lg shadow-blue-600/25 hover:from-blue-700 hover:to-violet-700 dark:text-white"
+              />
             </div>
 
             <SignedOut>
@@ -142,7 +150,12 @@ export default function Home() {
           </Reveal>
 
           <Reveal delay={150} className="flex justify-center lg:justify-end">
-            <div className="animate-float-slow">
+            <div className="animate-float-slow relative w-full max-w-lg">
+              {/* Glow behind the card */}
+              <div
+                className="absolute -inset-3 -z-10 rounded-[2rem] bg-gradient-to-br from-blue-500 via-indigo-500 to-violet-500 opacity-30 blur-2xl dark:opacity-40"
+                aria-hidden
+              />
               <CourseBuilderDemo />
             </div>
           </Reveal>
@@ -150,7 +163,7 @@ export default function Home() {
       </section>
 
       {/* -------------------------------------------------------- How it works */}
-      <section id="how-it-works" className="border-t bg-muted/30 py-20 md:py-28">
+      <section id="how-it-works" className="bg-gradient-to-b from-transparent via-blue-100/60 to-transparent py-20 md:py-28 dark:via-blue-950/40">
         <div className="mx-auto max-w-7xl px-4 md:px-6">
           <Reveal className="mx-auto max-w-2xl text-center">
             <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
@@ -164,11 +177,11 @@ export default function Home() {
           <div className="mt-14 grid gap-6 md:grid-cols-3">
             {STEPS.map((step, i) => (
               <Reveal key={step.title} delay={i * 120}>
-                <div className="group relative h-full rounded-2xl border bg-card p-7 transition-all duration-300 hover:-translate-y-1 hover:border-blue-500/40 hover:shadow-lg">
+                <div className="group relative h-full rounded-2xl border bg-card p-7 transition-all duration-300 hover:-translate-y-1 hover:border-blue-500/40 hover:shadow-lg hover:shadow-blue-500/10">
                   <span className="absolute right-6 top-6 text-5xl font-bold leading-none text-muted-foreground/10 transition-colors group-hover:text-blue-500/20">
                     {i + 1}
                   </span>
-                  <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 transition-transform duration-300 group-hover:scale-110 dark:text-blue-400">
+                  <div className="mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 text-white shadow-md shadow-blue-600/25 transition-transform duration-300 group-hover:scale-110">
                     <step.icon className="h-5 w-5" aria-hidden />
                   </div>
                   <h3 className="mb-2 text-lg font-semibold">{step.title}</h3>
@@ -197,10 +210,10 @@ export default function Home() {
           <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((feature, i) => (
               <Reveal key={feature.title} delay={(i % 3) * 110}>
-                <div className="group h-full rounded-2xl border bg-card p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
-                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-muted transition-colors duration-300 group-hover:bg-blue-500/10">
+                <div className="group h-full rounded-2xl border bg-card p-6 transition-all duration-300 hover:-translate-y-1 hover:border-violet-500/40 hover:shadow-lg hover:shadow-violet-500/10">
+                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500/15 to-violet-500/15">
                     <feature.icon
-                      className="h-5 w-5 text-muted-foreground transition-colors duration-300 group-hover:text-blue-500"
+                      className="h-5 w-5 text-indigo-600 dark:text-indigo-300"
                       aria-hidden
                     />
                   </div>
@@ -216,9 +229,9 @@ export default function Home() {
       </section>
 
       {/* ------------------------------------------------- Lesson shape teaser */}
-      <section className="border-y bg-muted/30 py-20 md:py-28">
+      <section className="bg-gradient-to-b from-transparent via-violet-100/60 to-transparent py-20 md:py-28 dark:via-violet-950/40">
         <div className="mx-auto grid max-w-7xl items-center gap-14 px-4 md:px-6 lg:grid-cols-2">
-          <Reveal>
+          <Reveal className="min-w-0">
             <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
               Every lesson has the same spine
             </h2>
@@ -230,7 +243,7 @@ export default function Home() {
             <ul className="mt-7 space-y-3">
               {LESSON_SECTIONS.map((section, i) => (
                 <li key={section} className="flex items-center gap-3">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-500/10 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-blue-600 to-violet-600 text-[11px] font-semibold text-white">
                     {i + 1}
                   </span>
                   <span className="text-sm font-medium">{section}</span>
@@ -239,7 +252,7 @@ export default function Home() {
             </ul>
           </Reveal>
 
-          <Reveal delay={150}>
+          <Reveal delay={150} className="min-w-0">
             <div className="overflow-hidden rounded-2xl border bg-card shadow-lg">
               <div className="border-b px-5 py-3 text-xs text-muted-foreground">
                 Chapter 4 · Exception Handling
@@ -248,20 +261,20 @@ export default function Home() {
                 <h3 className="text-base font-semibold">Example</h3>
                 <pre className="overflow-x-auto rounded-lg border bg-muted p-4 text-[13px] leading-relaxed">
                   <code>
-                    <span className="text-[color:var(--hl-keyword)]">try</span> {"{"}
+                    <span className="text-violet-700 dark:text-violet-300">try</span> {"{"}
                     {"\n  "}
-                    <span className="text-[color:var(--hl-type)]">FileReader</span> f ={" "}
-                    <span className="text-[color:var(--hl-keyword)]">new</span>{" "}
-                    <span className="text-[color:var(--hl-function)]">FileReader</span>(
-                    <span className="text-[color:var(--hl-string)]">
+                    <span className="text-teal-700 dark:text-teal-300">FileReader</span> f ={" "}
+                    <span className="text-violet-700 dark:text-violet-300">new</span>{" "}
+                    <span className="text-blue-700 dark:text-blue-300">FileReader</span>(
+                    <span className="text-green-700 dark:text-green-300">
                       &quot;data.txt&quot;
                     </span>
                     );{"\n"}
                     {"}"}{" "}
-                    <span className="text-[color:var(--hl-keyword)]">catch</span> (
-                    <span className="text-[color:var(--hl-type)]">IOException</span> e) {"{"}
+                    <span className="text-violet-700 dark:text-violet-300">catch</span> (
+                    <span className="text-teal-700 dark:text-teal-300">IOException</span> e) {"{"}
                     {"\n  "}
-                    <span className="text-[color:var(--hl-comment)]">
+                    <span className="text-slate-500 dark:text-slate-400">
                       {"// handle the failure"}
                     </span>
                     {"\n"}
@@ -278,9 +291,9 @@ export default function Home() {
       </section>
 
       {/* ----------------------------------------------------------------- CTA */}
-      <section className="relative overflow-hidden py-20 md:py-28">
+      <section className="relative isolate overflow-hidden py-20 md:py-28">
         <div
-          className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-br from-blue-600 to-indigo-700 dark:from-blue-900 dark:to-indigo-950"
+          className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-700 dark:from-blue-900 dark:via-indigo-900 dark:to-violet-950"
           aria-hidden
         />
         <Reveal className="mx-auto max-w-3xl px-4 text-center text-white md:px-6">

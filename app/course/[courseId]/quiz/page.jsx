@@ -1,117 +1,34 @@
 "use client";
-import React, {
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Loader2Icon,
-  RefreshCw,
-  RotateCcw,
-  Sparkles,
-  Trophy,
-  X,
-} from "lucide-react";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ArrowLeft, ArrowRight, Check, Clock, Flame, X } from "lucide-react";
 import { formatTimestamp } from "@/lib/formatTime";
 import { localDay } from "@/lib/streak";
 import { useUser } from "@clerk/nextjs";
 import { toast } from "sonner";
 import { useLoginPrompt } from "@/contexts/LoginPrompt";
+import QuizResults from "./_components/QuizResults";
+import { GRADIENT_BUTTON, QuizShell, QuizText } from "./_components/QuizShell";
+import { QuizError, QuizLoading } from "./_components/QuizStatus";
 
 const LETTERS = ["A", "B", "C", "D"];
-const CONFETTI_COLORS = ["#3b82f6", "#8b5cf6", "#22c55e", "#f59e0b", "#ec4899"];
+// Right answers in a row worth pointing out.
+const STREAK_FROM = 3;
 
-/** Brief burst of falling pieces, rendered only on a strong score. */
-function Confetti({ count = 70 }) {
-  const pieces = useMemo(
-    () =>
-      Array.from({ length: count }, (_, i) => ({
-        id: i,
-        left: Math.random() * 100,
-        delay: Math.random() * 1.2,
-        duration: 2.2 + Math.random() * 1.4,
-        color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-      })),
-    [count]
-  );
-
-  return (
-    <div aria-hidden>
-      {pieces.map((p) => (
-        <span
-          key={p.id}
-          className="quiz-confetti-piece"
-          style={{
-            left: `${p.left}%`,
-            background: p.color,
-            animationDelay: `${p.delay}s`,
-            animationDuration: `${p.duration}s`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** Animated circular score ring. */
-function ScoreRing({ score, total }) {
-  const radius = 78;
-  const stroke = 12;
-  const circumference = 2 * Math.PI * radius;
-  const pct = total ? score / total : 0;
-  const offset = circumference * (1 - pct);
-
-  const color =
-    pct >= 0.8 ? "#22c55e" : pct >= 0.5 ? "#f59e0b" : "#ef4444";
-
-  return (
-    <div className="relative h-48 w-48">
-      <svg className="h-full w-full -rotate-90" viewBox="0 0 180 180">
-        <circle
-          cx="90"
-          cy="90"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={stroke}
-          className="text-muted"
-        />
-        <circle
-          cx="90"
-          cy="90"
-          r={radius}
-          fill="none"
-          stroke={color}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          className="quiz-ring-progress"
-          style={{
-            "--ring-circumference": circumference,
-            "--ring-offset": offset,
-            strokeDashoffset: circumference,
-          }}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-4xl font-bold tabular-nums">
-          {Math.round(pct * 100)}%
-        </span>
-        <span className="text-sm text-muted-foreground">
-          {score} of {total}
-        </span>
-      </div>
-    </div>
-  );
+/** How many of the latest answers in a row were right. */
+function countStreak(answers) {
+  let streak = 0;
+  for (let i = answers.length - 1; i >= 0 && answers[i].correct; i--) streak += 1;
+  return streak;
 }
 
 function QuizView() {
@@ -136,6 +53,10 @@ function QuizView() {
   const [answers, setAnswers] = useState([]);
   const [finished, setFinished] = useState(false);
   const [shake, setShake] = useState(false);
+  const [confirmingExit, setConfirmingExit] = useState(false);
+  const questionRef = useRef(null);
+  const nextRef = useRef(null);
+  const keepGoingRef = useRef(null);
 
   const startedAt = useRef(Date.now());
   const [elapsed, setElapsed] = useState(0);
@@ -175,6 +96,7 @@ function QuizView() {
 
       if (data.success) {
         setQuestions(data.questions);
+        setElapsed(0);
         startedAt.current = Date.now();
       } else {
         setError(data.error ?? "Could not build the quiz.");
@@ -252,6 +174,7 @@ function QuizView() {
     if (selected === null) return;
     if (current + 1 >= questions.length) {
       setFinished(true);
+      window.scrollTo({ top: 0 });
       saveScore();
     } else {
       setCurrent((c) => c + 1);
@@ -259,22 +182,34 @@ function QuizView() {
     }
   }, [selected, current, questions.length, saveScore]);
 
+  // Keep keyboard and screen-reader users in place: onto "Next" once they have
+  // answered, and back up to the question when a new one appears.
+  useEffect(() => {
+    if (selected !== null) nextRef.current?.focus({ preventScroll: true });
+  }, [selected]);
+  useEffect(() => {
+    if (current === 0) return;
+    window.scrollTo({ top: 0 });
+    questionRef.current?.focus({ preventScroll: true });
+  }, [current]);
+
   // Keyboard: 1-4 (or A-D) to answer, Enter/Space to advance.
   useEffect(() => {
-    if (loading || finished) return;
+    if (loading || finished || confirmingExit) return;
 
     const onKey = (event) => {
-      const key = event.key.toUpperCase();
-      const numeric = "1234".indexOf(event.key);
-      const letter = LETTERS.indexOf(key);
+      // Leave shortcuts such as Ctrl+C alone; they are not an answer.
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
 
-      if (numeric !== -1) {
+      const numeric = "1234".indexOf(event.key);
+      const index = numeric !== -1 ? numeric : LETTERS.indexOf(event.key.toUpperCase());
+
+      if (index !== -1) {
         event.preventDefault();
-        choose(numeric);
-      } else if (letter !== -1) {
-        event.preventDefault();
-        choose(letter);
+        choose(index);
       } else if (event.key === "Enter" || event.key === " ") {
+        // A focused button already reacts to these keys by itself.
+        if (event.target.closest?.("button:not(:disabled), a")) return;
         event.preventDefault();
         next();
       }
@@ -282,225 +217,124 @@ function QuizView() {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [loading, finished, choose, next]);
+  }, [loading, finished, confirmingExit, choose, next]);
 
-  const backHref = () => router.back();
+  const goBack = () => router.back();
 
-  /* ------------------------------------------------------------- loading */
-  if (loading) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-6 px-6 text-center">
-        <div className="relative">
-          <Sparkles className="h-12 w-12 animate-pulse text-blue-500" aria-hidden />
-        </div>
-        <div>
-          <p className="text-lg font-semibold">Building your quiz</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Writing 10 questions on {topicName || "this topic"}…
-          </p>
-        </div>
-        <div className="w-full max-w-xs space-y-2">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-3 animate-pulse rounded bg-muted"
-              style={{ animationDelay: `${i * 150}ms` }}
-            />
-          ))}
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <QuizLoading topicName={topicName} />;
 
-  /* --------------------------------------------------------------- error */
   if (error) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
-        <h1 className="text-lg font-semibold">Couldn&apos;t build the quiz</h1>
-        <p className="max-w-sm text-sm text-muted-foreground">{error}</p>
-        <div className="flex gap-2">
-          {needsLogin && !isSignedIn ? (
-            <Button onClick={() => openLogin()}>Log in</Button>
-          ) : (
-            <Button onClick={() => loadQuiz()}>
-              <RefreshCw aria-hidden />
-              Try again
-            </Button>
-          )}
-          <Button variant="outline" onClick={backHref}>
-            <ArrowLeft aria-hidden />
-            Back
-          </Button>
-        </div>
-      </div>
+      <QuizError
+        error={error}
+        onLogin={needsLogin && !isSignedIn ? () => openLogin() : undefined}
+        onRetry={() => loadQuiz()}
+        onBack={goBack}
+      />
     );
   }
 
-  /* ------------------------------------------------------------- results */
   if (finished) {
-    const pct = questions.length ? score / questions.length : 0;
-    const message =
-      pct === 1
-        ? "Perfect score."
-        : pct >= 0.8
-          ? "Strong understanding."
-          : pct >= 0.5
-            ? "A decent start — worth another pass."
-            : "Worth re-reading this topic.";
-
     return (
-      <div className="min-h-screen">
-        {pct >= 0.8 && <Confetti />}
-
-        <div className="mx-auto max-w-3xl px-5 py-12 md:px-8">
-          <div className="animate-quiz-slide-up flex flex-col items-center text-center">
-            <Trophy
-              className={`mb-4 h-10 w-10 ${
-                pct >= 0.8 ? "text-amber-500" : "text-muted-foreground"
-              }`}
-              aria-hidden
-            />
-            <h1 className="text-2xl font-bold">Quiz complete</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{topicName}</p>
-
-            <div className="my-8">
-              <ScoreRing score={score} total={questions.length} />
-            </div>
-
-            <p className="text-lg font-medium">{message}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Finished in {formatTimestamp(elapsed)}
-            </p>
-
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
-              {/* Retake is instant — the same cached questions, reset. */}
-              <Button onClick={restart}>
-                <RotateCcw aria-hidden />
-                Retake
-              </Button>
-              {/* Regenerating replaces the cached set with fresh questions. */}
-              <Button
-                variant="outline"
-                onClick={() =>
-                  isSignedIn
-                    ? loadQuiz({ refresh: true })
-                    : promptLogin({
-                        title: "Log in for new questions",
-                        description:
-                          "You can retake this quiz as often as you like. A fresh set of questions needs a free account.",
-                      })
-                }
-              >
-                <RefreshCw aria-hidden />
-                New questions
-              </Button>
-              <Button variant="ghost" onClick={backHref}>
-                <ArrowLeft aria-hidden />
-                Back to the topic
-              </Button>
-            </div>
-          </div>
-
-          {/* Review */}
-          <div className="mt-14">
-            <h2 className="mb-4 text-lg font-semibold">Review</h2>
-            <ol className="space-y-4">
-              {questions.map((q, i) => {
-                const answer = answers.find((a) => a.questionIndex === i);
-                const correct = answer?.correct;
-
-                return (
-                  <li
-                    key={i}
-                    className={`animate-quiz-slide-up rounded-xl border p-4 ${
-                      correct
-                        ? "border-green-500/40 bg-green-500/5"
-                        : "border-red-500/40 bg-red-500/5"
-                    }`}
-                    style={{ animationDelay: `${Math.min(i * 45, 400)}ms` }}
-                  >
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-                          correct
-                            ? "bg-green-500/20 text-green-600 dark:text-green-500"
-                            : "bg-red-500/20 text-red-600 dark:text-red-500"
-                        }`}
-                      >
-                        {correct ? (
-                          <Check className="h-3 w-3" />
-                        ) : (
-                          <X className="h-3 w-3" />
-                        )}
-                      </span>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium">
-                          {i + 1}. {q.question}
-                        </p>
-
-                        {!correct && answer && (
-                          <p className="mt-2 text-sm text-red-600 dark:text-red-400">
-                            You chose: {q.options[answer.chosen]}
-                          </p>
-                        )}
-                        <p className="mt-1 text-sm text-green-700 dark:text-green-400">
-                          Correct: {q.options[q.correctIndex]}
-                        </p>
-                        {q.explanation && (
-                          <p className="mt-2 text-sm text-muted-foreground">
-                            {q.explanation}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-        </div>
-      </div>
+      <QuizResults
+        topicName={topicName}
+        questions={questions}
+        answers={answers}
+        score={score}
+        elapsed={elapsed}
+        isSignedIn={isSignedIn}
+        onRetake={restart}
+        onNewQuestions={() =>
+          isSignedIn
+            ? loadQuiz({ refresh: true })
+            : promptLogin({
+                title: "Log in for new questions",
+                description:
+                  "You can retake this quiz as often as you like. A fresh set of questions needs a free account.",
+              })
+        }
+        onBack={goBack}
+      />
     );
   }
 
-  /* ------------------------------------------------------------ question */
-  const progress = ((current + (answered ? 1 : 0)) / questions.length) * 100;
+  const streak = countStreak(answers);
+  const isLast = current + 1 >= questions.length;
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b bg-background">
-        <div className="flex h-14 items-center gap-3 px-3 md:px-4">
-          <Button variant="ghost" size="sm" onClick={backHref}>
+    <QuizShell>
+      <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-3 px-3 md:px-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => (answers.length > 0 ? setConfirmingExit(true) : goBack())}
+            aria-label="Exit quiz"
+          >
             <ArrowLeft aria-hidden />
             <span className="hidden sm:inline">Exit</span>
           </Button>
 
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{topicName || "Quiz"}</p>
-          </div>
+          <p className="min-w-0 flex-1 truncate text-sm font-semibold">{topicName || "Quiz"}</p>
 
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
+            <Clock className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">Time</span>
             {formatTimestamp(elapsed)}
           </span>
-          <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium tabular-nums">
-            {score}/{questions.length}
-          </span>
         </div>
-        <Progress value={progress} className="h-1 rounded-none" />
       </header>
 
-      <div className="mx-auto max-w-2xl px-5 py-10 md:px-8">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Question {current + 1} of {questions.length}
-        </p>
+      <main className="mx-auto max-w-2xl px-4 py-6 md:py-10">
+        {/* One segment per question, coloured by how it went. */}
+        <div
+          role="progressbar"
+          aria-label="Questions answered"
+          aria-valuemin={0}
+          aria-valuemax={questions.length}
+          aria-valuenow={answers.length}
+          className="flex gap-1.5"
+        >
+          {questions.map((_, i) => {
+            const answer = answers[i];
+            const tone = answer
+              ? answer.correct
+                ? "bg-green-500"
+                : "bg-red-500"
+              : i === current
+                ? "bg-blue-500"
+                : "bg-foreground/10";
+            return (
+              <span key={i} className={`h-1.5 flex-1 rounded-full transition-colors ${tone}`} />
+            );
+          })}
+        </div>
+
+        <div className="mt-3 flex min-h-6 items-center justify-between gap-3 text-sm text-muted-foreground">
+          <span>
+            Question {current + 1} of {questions.length}
+          </span>
+          <span className="flex items-center gap-3">
+            {streak >= STREAK_FROM && (
+              <span className="animate-quiz-pop flex items-center gap-1 font-medium text-orange-600 dark:text-orange-400">
+                <Flame className="h-4 w-4" aria-hidden />
+                {streak} in a row
+              </span>
+            )}
+            {answers.length > 0 && <span>{score} correct</span>}
+          </span>
+        </div>
 
         <div key={current} className="animate-quiz-slide-up">
-          <h1 className="mt-2 text-xl font-bold leading-snug md:text-2xl">
-            {question?.question}
+          <h1
+            ref={questionRef}
+            tabIndex={-1}
+            className="mt-6 whitespace-pre-wrap break-words text-xl font-bold leading-snug outline-none md:text-2xl"
+          >
+            <QuizText>{question?.question}</QuizText>
           </h1>
 
-          <ul className="mt-7 space-y-3">
+          <ul className="mt-6 space-y-3">
             {question?.options.map((option, index) => {
               const isChosen = selected === index;
               const isAnswer = index === question.correctIndex;
@@ -508,91 +342,142 @@ function QuizView() {
               // Before answering: neutral. After: reveal correct, mark the
               // wrong pick, fade everything else back.
               let tone =
-                "border-border hover:border-blue-500/60 hover:bg-accent";
-              if (answered) {
-                if (isAnswer) {
-                  tone = "border-green-500 bg-green-500/10";
-                } else if (isChosen) {
-                  tone = "border-red-500 bg-red-500/10";
-                } else {
-                  tone = "border-border opacity-50";
-                }
+                "border-border shadow-sm hover:-translate-y-0.5 hover:border-blue-500 hover:shadow-md";
+              let badge =
+                "bg-muted text-muted-foreground group-hover:bg-blue-600 group-hover:text-white";
+              let label = null;
+              if (answered && isAnswer) {
+                tone = "border-green-500 bg-green-500/10";
+                badge = "bg-green-600 text-white";
+                label = isChosen ? "Your answer" : "Right answer";
+              } else if (answered && isChosen) {
+                tone = "border-red-500 bg-red-500/10";
+                badge = "bg-red-600 text-white";
+                label = "Your answer";
+              } else if (answered) {
+                tone = "border-border opacity-60";
+                badge = "bg-muted text-muted-foreground";
               }
 
               return (
-                <li key={index}>
+                // The card colour sits underneath, so the tints stay readable.
+                <li key={index} className="rounded-xl bg-card">
                   <button
                     type="button"
                     disabled={answered}
                     onClick={() => choose(index)}
-                    className={`flex w-full items-center gap-3 rounded-xl border-2 p-4 text-left transition-all disabled:cursor-default ${tone} ${
+                    className={`group flex w-full items-center gap-3 rounded-xl border-2 p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30 disabled:cursor-default md:p-4 ${tone} ${
                       isChosen && !isAnswer && shake ? "animate-quiz-shake" : ""
                     } ${isAnswer && answered ? "animate-quiz-pop" : ""}`}
                   >
                     <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
-                        answered && isAnswer
-                          ? "bg-green-500 text-white"
-                          : answered && isChosen
-                            ? "bg-red-500 text-white"
-                            : "bg-muted text-muted-foreground"
-                      }`}
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold transition-colors ${badge}`}
                     >
                       {answered && isAnswer ? (
-                        <Check className="h-4 w-4" />
+                        <Check className="h-4 w-4" aria-hidden />
                       ) : answered && isChosen ? (
-                        <X className="h-4 w-4" />
+                        <X className="h-4 w-4" aria-hidden />
                       ) : (
                         LETTERS[index]
                       )}
                     </span>
-                    <span className="min-w-0 flex-1 text-sm md:text-base">
-                      {option}
+                    <span className="min-w-0 flex-1 break-words">
+                      <QuizText>{option}</QuizText>
                     </span>
+                    {label && (
+                      <span
+                        className={`shrink-0 text-xs font-medium ${
+                          isAnswer
+                            ? "text-green-700 dark:text-green-400"
+                            : "text-red-700 dark:text-red-400"
+                        }`}
+                      >
+                        {label}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
             })}
           </ul>
+        </div>
 
-          {answered && (
+        {answered ? (
+          // Sits under the options, or sticks to the bottom of a small screen,
+          // so "Next" is always within reach.
+          <div className="animate-quiz-slide-up sticky bottom-4 z-10 mt-5 rounded-xl bg-card shadow-lg">
             <div
-              className={`animate-quiz-slide-up mt-6 rounded-xl border p-4 ${
+              className={`flex flex-col gap-4 rounded-xl border p-4 sm:flex-row sm:items-center ${
                 isCorrect
-                  ? "border-green-500/40 bg-green-500/5"
-                  : "border-red-500/40 bg-red-500/5"
+                  ? "border-green-500/50 bg-green-500/10"
+                  : "border-red-500/50 bg-red-500/10"
               }`}
             >
-              <p className="text-sm font-semibold">
-                {isCorrect ? "Correct" : "Not quite"}
-              </p>
-              {question.explanation && (
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {question.explanation}
+              <div className="min-w-0 flex-1" role="status">
+                <p
+                  className={`font-semibold ${
+                    isCorrect
+                      ? "text-green-700 dark:text-green-400"
+                      : "text-red-700 dark:text-red-400"
+                  }`}
+                >
+                  {isCorrect ? "Correct!" : "Not quite"}
                 </p>
-              )}
+                {question.explanation && (
+                  <p className="mt-1 text-sm leading-relaxed">
+                    <QuizText>{question.explanation}</QuizText>
+                  </p>
+                )}
+              </div>
+              <Button
+                ref={nextRef}
+                size="lg"
+                onClick={next}
+                className={`w-full shrink-0 sm:w-auto ${GRADIENT_BUTTON}`}
+              >
+                {isLast ? "See results" : "Next question"}
+                <ArrowRight aria-hidden />
+              </Button>
             </div>
-          )}
-
-          <div className="mt-8 flex items-center justify-between gap-4">
-            <p className="hidden text-xs text-muted-foreground sm:block">
-              {answered
-                ? "Press Enter to continue"
-                : "Press 1–4 or A–D to answer"}
-            </p>
-            <Button
-              onClick={next}
-              disabled={!answered}
-              size="lg"
-              className="w-full sm:w-auto"
-            >
-              {current + 1 >= questions.length ? "See results" : "Next question"}
-              <ArrowRight aria-hidden />
-            </Button>
           </div>
-        </div>
-      </div>
-    </div>
+        ) : (
+          <p className="mt-6 hidden text-center text-xs text-muted-foreground sm:block">
+            Click an answer, or press A, B, C or D on your keyboard.
+          </p>
+        )}
+      </main>
+
+      <Dialog open={confirmingExit} onOpenChange={setConfirmingExit}>
+        <DialogContent
+          className="sm:max-w-sm"
+          // Start on the safe choice, so a stray Enter doesn't leave the quiz.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            keepGoingRef.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Leave this quiz?</DialogTitle>
+            <DialogDescription>
+              You&apos;ve answered {answers.length} of {questions.length} questions. If you
+              leave now, these answers won&apos;t be saved.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={goBack}>
+              Leave quiz
+            </Button>
+            <Button
+              ref={keepGoingRef}
+              className={GRADIENT_BUTTON}
+              onClick={() => setConfirmingExit(false)}
+            >
+              Keep going
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </QuizShell>
   );
 }
 
